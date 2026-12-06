@@ -5,10 +5,10 @@ if _G.KANLINNIA_CLEANUP then
     task.wait(0.15)
 end
 
-local SCRIPT_VERSION = "V2.00"
+local SCRIPT_VERSION = "V2.10"
 local SCRIPT_TITLE = "KANLINNIA hubX 喜蝦 " .. SCRIPT_VERSION
 
---// 載入官方 Rayfield Gen2 UI 庫 (已移除自製縮小/放大浮動按鈕)
+--// 載入官方 Rayfield Gen2
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
 
 local Players = game:GetService("Players")
@@ -19,6 +19,7 @@ local UserInputService = game:GetService("UserInputService")
 local Lighting = game:GetService("Lighting")
 local CollectionService = game:GetService("CollectionService")
 local VirtualUser = game:GetService("VirtualUser")
+local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
@@ -37,6 +38,54 @@ local placeId = game.PlaceId
 local Sea1 = (placeId == 2753915549 or placeId == 85211729168715)
 local Sea2 = (placeId == 4442272183 or placeId == 79091703265657)
 local Sea3 = (placeId == 7449423635 or placeId == 100117331123089)
+
+--// 中英文對照字典 (顯示全中文，底層傳送正確英文參數)
+local WeaponMap = {
+    ["格鬥拳法 (Melee)"] = "Melee",
+    ["劍術 (Sword)"] = "Sword",
+    ["惡魔果實 (Blox Fruit)"] = "Blox Fruit",
+    ["槍械 (Gun)"] = "Gun"
+}
+
+local StatMap = {
+    ["近戰 (Melee)"] = "Melee",
+    ["防禦 (Defense)"] = "Defense",
+    ["刀劍 (Sword)"] = "Sword",
+    ["槍砲 (Gun)"] = "Gun",
+    ["惡魔果實 (Demon Fruit)"] = "Demon Fruit"
+}
+
+local ChipMap = {
+    ["火焰晶片 (Flame)"] = "Flame",
+    ["冰凍晶片 (Ice)"] = "Ice",
+    ["震震晶片 (Quake)"] = "Quake",
+    ["閃光晶片 (Light)"] = "Light",
+    ["黑暗晶片 (Dark)"] = "Dark",
+    ["蜘蛛晶片 (Spider)"] = "Spider",
+    ["響雷晶片 (Rumble)"] = "Rumble",
+    ["岩漿晶片 (Magma)"] = "Magma",
+    ["大佛晶片 (Buddha)"] = "Buddha",
+    ["砂礫晶片 (Sand)"] = "Sand",
+    ["不死鳥晶片 (Phoenix)"] = "Phoenix",
+    ["糯米/麵團晶片 (Dough)"] = "Dough"
+}
+
+local BoatMap = {
+    ["守護者號 (Guardian)"] = "Guardian",
+    ["海賊大帆船 (PirateGrandBrigade)"] = "PirateGrandBrigade",
+    ["哨兵號 (Sentinel)"] = "Sentinel",
+    ["海賊雙桅船 (PirateBrigade)"] = "PirateBrigade",
+    ["執法者號 (Enforcer)"] = "Enforcer",
+    ["奇蹟號 (Miracle)"] = "Miracle"
+}
+
+local BaitMap = {
+    ["基礎魚餌 (Basic Bait)"] = "Basic Bait",
+    ["海帶魚餌 (Kelp Bait)"] = "Kelp Bait",
+    ["優質魚餌 (Good Bait)"] = "Good Bait",
+    ["寒冰魚餌 (Frozen Bait)"] = "Frozen Bait",
+    ["深海魚餌 (Abyssal Bait)"] = "Abyssal Bait"
+}
 
 local Config = {
     WeaponTool = "Melee",
@@ -75,14 +124,17 @@ local Config = {
     SelectChip = "Flame",
     AutoRaid = false,
     SelectBoat = "Guardian",
+    BoatSpeed = 220,
     AutoSailSea = false,
     AutoFarmSea = false,
     AutoMirageIsland = false,
     AutoCollectAzureEmber = false,
+    SelectBait = "Basic Bait",
+    AutoBuyBait = true,
     AutoFishing = false,
     AutoRaceV2 = false,
     AutoRaceV3 = false,
-    SelectedRaceDoor = "Auto (自動偵測種族)",
+    SelectedRaceDoor = "自動偵測當前種族 (Auto)",
     AutoRaceV4Trial = false,
     AutoRaceV4Awaken = false,
     SelectedIsland = "",
@@ -98,6 +150,7 @@ local Config = {
 
 local State = {
     Running = true,
+    UIVisible = true,
     StatusText = "待機中",
     Connections = {},
     ActiveTween = nil,
@@ -112,9 +165,8 @@ local State = {
     ToggleControls = {}
 }
 
-local seaTag = Sea3 and "Sea 3" or (Sea2 and "Sea 2" or (Sea1 and "Sea 1" or "Sea ?"))
+local seaTag = Sea3 and "第三海" or (Sea2 and "第二海" or (Sea1 and "第一海" or "未知海域"))
 
---// 建立官方 Rayfield Gen2 主視窗
 local Window = Rayfield:CreateWindow({
     name = "KANLINNIA hubX 喜蝦",
     subtitle = SCRIPT_VERSION .. " • " .. seaTag,
@@ -122,9 +174,80 @@ local Window = Rayfield:CreateWindow({
     configuration = {
         enabled = true,
         folderName = "KANLINNIA_HubX",
-        fileName = "Config_V2"
+        fileName = "Config_V210"
     }
 })
+
+--// ==========================================
+--// 建立「純圖示」極簡縮小/展開圓形按鈕
+--// ==========================================
+local MiniIconGui = nil
+local function CreateMiniToggleIcon()
+    local parent = CoreGui
+    pcall(function() if type(gethui) == "function" then parent = gethui() end end)
+    local old = parent:FindFirstChild("KANLINNIA_MiniIcon")
+    if old then old:Destroy() end
+
+    MiniIconGui = Instance.new("ScreenGui")
+    MiniIconGui.Name = "KANLINNIA_MiniIcon"
+    MiniIconGui.ResetOnSpawn = false
+    MiniIconGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    MiniIconGui.Parent = parent
+
+    local IconBtn = Instance.new("ImageButton")
+    IconBtn.Name = "ToggleIcon"
+    IconBtn.Size = UDim2.fromOffset(44, 44)
+    IconBtn.Position = UDim2.new(0, 16, 0, 72)
+    IconBtn.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+    IconBtn.Image = "rbxassetid://10734950309"
+    IconBtn.ImageColor3 = Color3.fromRGB(0, 185, 255)
+    IconBtn.AutoButtonColor = true
+    IconBtn.Parent = MiniIconGui
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = IconBtn
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = Color3.fromRGB(0, 185, 255)
+    stroke.Thickness = 1.6
+    stroke.Parent = IconBtn
+
+    -- 支援拖曳移動小圖示位置
+    local dragging, dragStart, startPos, moved = false, nil, nil, false
+    IconBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            moved = false
+            dragStart = input.Position
+            startPos = IconBtn.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - dragStart
+            if delta.Magnitude > 5 then moved = true end
+            IconBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            if dragging and not moved then
+                State.UIVisible = not State.UIVisible
+                -- 切換所有 Rayfield 視窗顯示狀態
+                for _, gui in ipairs(parent:GetChildren()) do
+                    if gui:IsA("ScreenGui") and gui.Name ~= "KANLINNIA_MiniIcon" and (gui.Name:find("Rayfield") or gui.Name:find("Sirius")) then
+                        gui.Enabled = State.UIVisible
+                    end
+                end
+                stroke.Color = State.UIVisible and Color3.fromRGB(0, 185, 255) or Color3.fromRGB(110, 118, 135)
+                IconBtn.ImageColor3 = State.UIVisible and Color3.fromRGB(0, 185, 255) or Color3.fromRGB(150, 158, 175)
+            end
+            dragging = false
+        end
+    end)
+end
+CreateMiniToggleIcon()
 
 local function Notify(title, content, duration)
     Rayfield:Notify({
@@ -225,6 +348,34 @@ local function TouchPart(targetPart)
     end
 end
 
+local function InteractNearbyObjects(radius)
+    local hrp = GetHRP()
+    if not hrp then return end
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
+            local p = obj.Parent
+            if p and p:IsA("BasePart") and (p.Position - hrp.Position).Magnitude <= radius then
+                pcall(fireproximityprompt, obj)
+            elseif p and p:IsA("Model") then
+                local mp = GetModelPart(p)
+                if mp and (mp.Position - hrp.Position).Magnitude <= radius then
+                    pcall(fireproximityprompt, obj)
+                end
+            end
+        elseif obj:IsA("ClickDetector") and type(fireclickdetector) == "function" then
+            local p = obj.Parent
+            if p and p:IsA("BasePart") and (p.Position - hrp.Position).Magnitude <= radius then
+                pcall(fireclickdetector, obj)
+            elseif p and p:IsA("Model") then
+                local mp = GetModelPart(p)
+                if mp and (mp.Position - hrp.Position).Magnitude <= radius then
+                    pcall(fireclickdetector, obj)
+                end
+            end
+        end
+    end
+end
+
 local function SetAntiGravity(enable)
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -248,6 +399,20 @@ local function SetAntiGravity(enable)
     end
 end
 
+local function CleanBoatPhysics()
+    local boats = Workspace:FindFirstChild("Boats")
+    if not boats then return end
+    for _, boat in ipairs(boats:GetChildren()) do
+        local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
+        if seat then
+            local bv = seat:FindFirstChild("KANLINNIA_BoatDrive")
+            if bv then bv:Destroy() end
+            local bg = seat:FindFirstChild("KANLINNIA_BoatGyro")
+            if bg then bg:Destroy() end
+        end
+    end
+end
+
 local function StopTween()
     if State.ActiveTween then
         pcall(function() State.ActiveTween:Cancel() end)
@@ -256,6 +421,7 @@ local function StopTween()
     State.LastTweenTarget = nil
     State.Teleporting = false
     SetAntiGravity(false)
+    CleanBoatPhysics()
     local hrp = GetHRP()
     if hrp then
         hrp.AssemblyLinearVelocity = Vector3.zero
@@ -275,7 +441,7 @@ local function StopAllAutomation()
     local combatToggles = {
         AutoPunch = true, FastAttack = true, AutoSkill = true,
         SkillZ = true, SkillX = true, SkillC = true,
-        AutoHaki = true, BringMob = true
+        AutoHaki = true, BringMob = true, AutoBuyBait = true
     }
     for k, v in pairs(Config) do
         if type(v) == "boolean" and not combatToggles[k] then
@@ -284,7 +450,7 @@ local function StopAllAutomation()
     end
     StopTween()
     SetStatus("已緊急停止全部自動化")
-    Notify(SCRIPT_TITLE, "已關閉所有自動農怪與飛行開關！", 3)
+    Notify(SCRIPT_TITLE, "已關閉所有自動農怪、副本與駕船開關！", 3)
 end
 
 local function FindNearestPortal(targetPos)
@@ -786,7 +952,7 @@ local function HasItemInInventory(itemName)
     for _, box in ipairs({ LocalPlayer.Backpack, LocalPlayer.Character }) do
         if box then
             for _, obj in ipairs(box:GetChildren()) do
-                if obj.Name:find(itemName, 1, true) then
+                if obj.Name:lower():find(itemName:lower(), 1, true) then
                     return true
                 end
             end
@@ -807,11 +973,107 @@ local function CountMaterialInData(matName)
     return 0
 end
 
+--// 修復：覺醒副本買晶片雙協定 (Select + Buy) 與傳送艙啟動
+local function BuyRaidChip(chipName)
+    local targetChip = chipName or Config.SelectChip or "Flame"
+    local _, res1 = SyncInvoke("RaidsNpc", "Select", targetChip)
+    local _, res2 = SyncInvoke("RaidsNpc", "Buy", targetChip)
+    return res2 or res1
+end
+
+local lastRaidActionTick = 0
+local function RunAutoRaidStep()
+    if Sea1 then
+        SetToggleState("AutoRaid", false)
+        Notify(SCRIPT_TITLE, "覺醒副本僅限第二海或第三海！", 4)
+        return
+    end
+    local hrp = GetHRP()
+    if not hrp then return end
+
+    -- 1. 檢查是否已在副本島嶼內 (Island 1 ~ 5)
+    local locs = WorldOrigin:FindFirstChild("Locations")
+    local inRaid = false
+    if locs then
+        for i = 1, 5 do
+            local isl = locs:FindFirstChild("Island " .. i)
+            if isl and (isl.Position - hrp.Position).Magnitude < 4500 then
+                inRaid = true
+                break
+            end
+        end
+    end
+
+    if inRaid then
+        SetStatus("覺醒副本：清怪推進島嶼中")
+        State.QuestTryCount = 0
+        local nearestEnemy, minD = nil, math.huge
+        for _, e in ipairs(EnemiesFolder:GetChildren()) do
+            if IsAlive(e) then
+                local part = GetModelPart(e)
+                if part then
+                    local d = (part.Position - hrp.Position).Magnitude
+                    if d < minD then
+                        minD = d
+                        nearestEnemy = e
+                    end
+                end
+            end
+        end
+        if nearestEnemy then
+            PerformCombatAttack(nearestEnemy)
+            return
+        end
+        if locs then
+            for i = 5, 1, -1 do
+                local isl = locs:FindFirstChild("Island " .. i)
+                if isl and (isl.Position - hrp.Position).Magnitude > 140 then
+                    TweenTo(isl.CFrame * CFrame.new(0, 75, 0))
+                    return
+                end
+            end
+        end
+        return
+    end
+
+    -- 2. 檢查背包或手上是否有晶片
+    local hasChip = HasItemInInventory("Microchip") or HasItemInInventory("Chip")
+    if not hasChip then
+        SetStatus("覺醒副本：購買晶片 (" .. Config.SelectChip .. ")")
+        if tick() - lastRaidActionTick >= 2.0 then
+            lastRaidActionTick = tick()
+            task.spawn(function()
+                local res = BuyRaidChip(Config.SelectChip)
+                if type(res) == "string" and res:lower():find("cooldown") then
+                    SetStatus("覺醒副本：買晶片冷卻中...")
+                end
+            end)
+        end
+        return
+    end
+
+    -- 3. 飛往副本傳送艙並啟動按鈕
+    SetStatus("覺醒副本：進入傳送艙並啟動按鈕")
+    local padCFrame = Sea2 and CFrame.new(-6438.73, 250.64, -4501.50) or CFrame.new(-5017.40, 314.84, -2823.01)
+    if GetDistance(padCFrame) > 8 then
+        TweenTo(padCFrame)
+    else
+        StopTween()
+        SetAntiGravity(true)
+        hrp.CFrame = padCFrame
+        if tick() - lastRaidActionTick >= 1.2 then
+            lastRaidActionTick = tick()
+            SafeInvoke("RaidsNpc", "Start")
+            InteractNearbyObjects(160)
+        end
+    end
+end
+
 local lastPrepTick = 0
 local function RunAutoDoughKingPrepStep()
     if not Sea3 then
         SetToggleState("AutoDoughKingPrep", false)
-        Notify(SCRIPT_TITLE, "麵團王前置與討伐僅限第三海 (Sea 3)！", 4)
+        Notify(SCRIPT_TITLE, "麵團王前置與討伐僅限第三海！", 4)
         return
     end
     local boss = FindEnemyByNames({ "Dough King", "Cake Prince" })
@@ -821,7 +1083,7 @@ local function RunAutoDoughKingPrepStep()
         return
     end
     if HasItemInInventory("Sweet Chalice") then
-        SetStatus("麵團王前置：已持有甜聖杯，向 drip_mama 召喚")
+        SetStatus("麵團王前置：已持有甜聖杯，向 NPC 召喚")
         local npcPos = CFrame.new(-2151.82, 36.96, -12400.38)
         if GetDistance(npcPos) > 16 then
             TweenTo(npcPos)
@@ -877,7 +1139,7 @@ end
 local function RunAutoPhoenixPrepStep()
     if not Sea3 then
         SetToggleState("AutoPhoenixPrep", false)
-        Notify(SCRIPT_TITLE, "鳳凰覺醒前置與開啟僅限第三海 (Sea 3)！", 4)
+        Notify(SCRIPT_TITLE, "鳳凰覺醒前置與開啟僅限第三海！", 4)
         return
     end
     local hrp = GetHRP()
@@ -913,18 +1175,7 @@ local function RunAutoPhoenixPrepStep()
         end
     end
 
-    local hasPhoenixChip = false
-    for _, box in ipairs({ LocalPlayer.Backpack, LocalPlayer.Character }) do
-        if box then
-            for _, t in ipairs(box:GetChildren()) do
-                if t:IsA("Tool") and t.Name:lower():find("phoenix") then
-                    hasPhoenixChip = true
-                    break
-                end
-            end
-        end
-    end
-    if not hasPhoenixChip then
+    if not HasItemInInventory("Phoenix") then
         SetStatus("鳳凰前置：對話神秘科學家 & 購買鳳凰晶片")
         local sciPos = CFrame.new(-2130.65, 38.05, -12242.15)
         if GetDistance(sciPos) > 18 then
@@ -935,7 +1186,7 @@ local function RunAutoPhoenixPrepStep()
                 lastPrepTick = tick()
                 SafeInvoke("SickScientist", "Check")
                 SafeInvoke("SickScientist", "Buy")
-                SafeInvoke("RaidsNpc", "Select", "Phoenix")
+                BuyRaidChip("Phoenix")
             end
         end
         return
@@ -952,18 +1203,14 @@ local function RunAutoPhoenixPrepStep()
         if tick() - lastPrepTick >= 1.2 then
             lastPrepTick = tick()
             SafeInvoke("RaidsNpc", "Start")
-            for _, obj in ipairs(Workspace:GetDescendants()) do
-                if obj:IsA("ClickDetector") and obj.Parent then
-                    local p = obj.Parent
-                    if p:IsA("BasePart") and (p.Position - hrp.Position).Magnitude <= 150 and type(fireclickdetector) == "function" then
-                        pcall(fireclickdetector, obj)
-                    end
-                end
-            end
+            InteractNearbyObjects(160)
         end
     end
 end
 
+--// ==========================================
+--// 修復：買船不卡岸邊 + 穩定高速推進出海
+--// ==========================================
 local function FindAnySeaEventTarget()
     local seaMob = FindEnemyByNames({
         "Shark", "Piranha", "Terrorshark", "Fish Crew Member",
@@ -984,7 +1231,7 @@ local function FindMyOwnedBoat()
     if not folder then return nil end
     for _, boat in ipairs(folder:GetChildren()) do
         local owner = boat:FindFirstChild("Owner")
-        if owner and tostring(owner.Value) == LocalPlayer.Name then
+        if owner and (tostring(owner.Value) == LocalPlayer.Name or tostring(owner.Value) == tostring(LocalPlayer.UserId)) then
             return boat
         end
     end
@@ -992,9 +1239,11 @@ local function FindMyOwnedBoat()
 end
 
 local lastBoatActionTick = 0
+local boatClearOfShore = false
 local function RunAutoSailAndSeaFarm()
     local seaTarget, yOff = FindAnySeaEventTarget()
     if seaTarget then
+        CleanBoatPhysics()
         SetStatus("討伐海上事件：" .. seaTarget.Name)
         PerformCombatAttack(seaTarget, nil, yOff)
         return
@@ -1008,8 +1257,9 @@ local function RunAutoSailAndSeaFarm()
 
     local myBoat = FindMyOwnedBoat()
     if not myBoat then
+        boatClearOfShore = false
         SetStatus("前往港口購買船隻")
-        local dockPos = Sea3 and CFrame.new(-16202.0, 9.5, 439.5) or (Sea2 and CFrame.new(-4914.0, 9.5, -2518.0) or CFrame.new(-1141.0, 9.5, 3831.0))
+        local dockPos = Sea3 and CFrame.new(-16202.0, 12.0, 439.5) or (Sea2 and CFrame.new(-4914.0, 12.0, -2518.0) or CFrame.new(-1141.0, 12.0, 3831.0))
         if GetDistance(dockPos) > 25 then
             TweenTo(dockPos)
         else
@@ -1024,32 +1274,73 @@ local function RunAutoSailAndSeaFarm()
 
     local seat = myBoat:FindFirstChildWhichIsA("VehicleSeat", true)
     if not seat then return end
+
     if hum.SeatPart ~= seat then
+        boatClearOfShore = false
         SetStatus("登船準備出海")
-        TweenTo(seat.CFrame * CFrame.new(0, 3, 0))
-        if GetDistance(seat.CFrame) <= 12 then
+        TweenTo(seat.CFrame * CFrame.new(0, 4, 0))
+        if GetDistance(seat.CFrame) <= 14 then
             StopTween()
             hrp.CFrame = seat.CFrame * CFrame.new(0, 1.5, 0)
         end
         return
     end
 
-    StopTween()
-    SetStatus("駕船海上巡航尋找事件中")
-    local seaCruiseTarget = Sea3 and Vector3.new(-35000, seat.Position.Y, 22000) or Vector3.new(-18000, seat.Position.Y, 18000)
-    local dir = (seaCruiseTarget - seat.Position)
-    if dir.Magnitude > 50 then
-        local unit = Vector3.new(dir.X, 0, dir.Z).Unit
-        seat.CFrame = CFrame.new(seat.Position, seat.Position + unit)
-        seat.AssemblyLinearVelocity = unit * 115
+    -- 已經坐在駕駛座上：解除錨定並掛載推進器防卡岸邊
+    if State.ActiveTween then
+        pcall(function() State.ActiveTween:Cancel() end)
+        State.ActiveTween = nil
     end
+    SetAntiGravity(false)
+
+    for _, part in ipairs(myBoat:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.Anchored = false
+        end
+    end
+
+    -- 計算外海深水區目標座標 (遠離所有港口碼頭)
+    local deepSeaGoal = Sea3 and Vector3.new(-36000, seat.Position.Y, 24000) or (Sea2 and Vector3.new(-18500, seat.Position.Y, 18500) or Vector3.new(25000, seat.Position.Y, 25000))
+    local flatDir = Vector3.new(deepSeaGoal.X - seat.Position.X, 0, deepSeaGoal.Z - seat.Position.Z)
+    if flatDir.Magnitude < 200 then
+        deepSeaGoal = Vector3.new(-deepSeaGoal.X, seat.Position.Y, -deepSeaGoal.Z)
+        flatDir = Vector3.new(deepSeaGoal.X - seat.Position.X, 0, deepSeaGoal.Z - seat.Position.Z)
+    end
+    local unit = flatDir.Unit
+
+    -- 若還在岸邊附近，先把船頭抬高一點並推離碼頭避開礁石
+    if not boatClearOfShore then
+        seat.CFrame = CFrame.new(seat.Position + Vector3.new(0, 3.5, 0), seat.Position + Vector3.new(0, 3.5, 0) + unit)
+        boatClearOfShore = true
+    end
+
+    local bv = seat:FindFirstChild("KANLINNIA_BoatDrive")
+    if not bv then
+        bv = Instance.new("BodyVelocity")
+        bv.Name = "KANLINNIA_BoatDrive"
+        bv.MaxForce = Vector3.new(1e7, 1e6, 1e7)
+        bv.Parent = seat
+    end
+    local bg = seat:FindFirstChild("KANLINNIA_BoatGyro")
+    if not bg then
+        bg = Instance.new("BodyGyro")
+        bg.Name = "KANLINNIA_BoatGyro"
+        bg.MaxTorque = Vector3.new(1e6, 1e7, 1e6)
+        bg.P = 8000
+        bg.Parent = seat
+    end
+
+    local speed = math.clamp(tonumber(Config.BoatSpeed) or 220, 80, 380)
+    bg.CFrame = CFrame.new(seat.Position, seat.Position + unit)
+    bv.Velocity = Vector3.new(unit.X * speed, 0, unit.Z * speed)
+    SetStatus("全速駕船巡航中 (速度: " .. speed .. ")")
 end
 
 local lastRaceTaskTick = 0
 local function RunAutoRaceV2Step()
     if not Sea2 then
         SetToggleState("AutoRaceV2", false)
-        Notify(SCRIPT_TITLE, "種族 V2 任務僅限第二海 (Sea 2)！", 4)
+        Notify(SCRIPT_TITLE, "種族 V2 任務僅限第二海！", 4)
         return
     end
     local f1 = HasItemInInventory("Flower 1")
@@ -1112,7 +1403,7 @@ end
 local function RunAutoRaceV3Step()
     if not Sea2 then
         SetToggleState("AutoRaceV3", false)
-        Notify(SCRIPT_TITLE, "種族 V3 任務僅限第二海 (Sea 2)！", 4)
+        Notify(SCRIPT_TITLE, "種族 V3 任務僅限第二海！", 4)
         return
     end
     SetStatus("種族 V3：前往 Arowe 接取/回報進化")
@@ -1141,6 +1432,16 @@ local RaceDoorCoords = {
     ["Ghoul"] = CFrame.new(28672.72, 14889.12, 454.59)
 }
 
+local RaceDoorLabelMap = {
+    ["自動偵測當前種族 (Auto)"] = "Auto",
+    ["人類試煉大門 (Human)"] = "Human",
+    ["魚人試煉大門 (Shark)"] = "Shark",
+    ["天使試煉大門 (Angel)"] = "Angel",
+    ["兔子試煉大門 (Rabbit)"] = "Rabbit",
+    ["賽博格試煉大門 (Cyborg)"] = "Cyborg",
+    ["食屍鬼試煉大門 (Ghoul)"] = "Ghoul"
+}
+
 local function GetPlayerRaceName()
     local data = LocalPlayer:FindFirstChild("Data")
     local raceObj = data and data:FindFirstChild("Race")
@@ -1152,8 +1453,8 @@ local function GoToRaceDoor()
         Notify(SCRIPT_TITLE, "種族 V4 試煉僅限第三海時間神殿！", 4)
         return
     end
-    local chosen = Config.SelectedRaceDoor
-    local raceKey = (chosen == "Auto (自動偵測種族)") and GetPlayerRaceName() or (chosen:match("^(%a+)") or "Human")
+    local mapped = RaceDoorLabelMap[Config.SelectedRaceDoor] or "Auto"
+    local raceKey = (mapped == "Auto") and GetPlayerRaceName() or mapped
     local doorCFrame = RaceDoorCoords[raceKey] or CFrame.new(28286.35, 14896.53, 102.62)
     SafeInvoke("requestEntrance", Vector3.new(28282.57, 14896.85, 105.10))
     task.delay(0.4, function() TweenTo(doorCFrame) end)
@@ -1175,13 +1476,7 @@ local function PullTempleLever()
             task.wait(0.2)
         end
         StopTween()
-        for _, obj in ipairs(Workspace:GetDescendants()) do
-            if obj:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-                pcall(fireproximityprompt, obj)
-            elseif obj:IsA("ClickDetector") and type(fireclickdetector) == "function" then
-                pcall(fireclickdetector, obj)
-            end
-        end
+        InteractNearbyObjects(120)
         Notify(SCRIPT_TITLE, "已嘗試拉動時間神殿 V4 拉桿！", 3)
     end)
 end
@@ -1245,7 +1540,7 @@ local lastSpecialQuestTick = 0
 local function RunAutoDragonDojoStep()
     if not Sea3 then
         SetToggleState("AutoDragonDojo", false)
-        Notify(SCRIPT_TITLE, "龍族道場與龍緞帶任務僅限第三海 (Sea 3)！", 4)
+        Notify(SCRIPT_TITLE, "龍族道場與龍緞帶任務僅限第三海！", 4)
         return
     end
     SetStatus("龍族道場：刷龍族怪 / 收集龍緞帶與餘燼")
@@ -1282,7 +1577,7 @@ local RainbowBossOrder = { "Stone", "Island Empress", "Kilo Admiral", "Captain E
 local function RunAutoRainbowHakiStep()
     if not Sea3 then
         SetToggleState("AutoRainbowHaki", false)
-        Notify(SCRIPT_TITLE, "彩色武裝色任務僅限第三海 (Sea 3)！", 4)
+        Notify(SCRIPT_TITLE, "彩色武裝色任務僅限第三海！", 4)
         return
     end
     local activeText = GetActiveQuestText()
@@ -1435,13 +1730,7 @@ local function EnterSubmergedIsland()
         if hrp and worker then
             hrp.CFrame = worker.HumanoidRootPart.CFrame * CFrame.new(0, 0, 4)
             task.wait(0.2)
-            for _, desc in ipairs(worker:GetDescendants()) do
-                if desc:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-                    pcall(fireproximityprompt, desc)
-                elseif desc:IsA("ClickDetector") and type(fireclickdetector) == "function" then
-                    pcall(fireclickdetector, desc)
-                end
-            end
+            InteractNearbyObjects(40)
         end
         SafeInvoke("SubmarineWorker", "Submerged Island")
         SafeInvoke("TravelSubmerged")
@@ -1469,8 +1758,8 @@ end
 
 local function BuyRandomFruitNow(silent)
     task.spawn(function()
-        local ok1, res1 = SyncInvoke("Cousin", "Check")
-        local ok2, res2 = SyncInvoke("Cousin", "Buy")
+        local _, res1 = SyncInvoke("Cousin", "Check")
+        local _, res2 = SyncInvoke("Cousin", "Buy")
         if not silent then
             local msg = "已發送抽果實請求！"
             if type(res2) == "string" and res2 ~= "" then
@@ -1485,7 +1774,6 @@ local function BuyRandomFruitNow(silent)
     end)
 end
 
---// 修復原本 obj_attr 未定義變數錯誤
 local function StoreAllBackpackFruits()
     local char = LocalPlayer.Character
     local backpack = LocalPlayer.Backpack
@@ -1496,103 +1784,6 @@ local function StoreAllBackpackFruits()
                 local rawName = item:GetAttribute("OriginalName") or item.Name:gsub(" Fruit", "")
                 local fruitKey = rawName .. "-" .. rawName
                 SafeInvoke("StoreFruit", fruitKey, item)
-            end
-        end
-    end
-end
-
-local lastRaidActionTick = 0
-local function RunAutoRaidStep()
-    if Sea1 then
-        SetToggleState("AutoRaid", false)
-        Notify(SCRIPT_TITLE, "覺醒副本僅限第二海或第三海！", 4)
-        return
-    end
-    local hrp = GetHRP()
-    if not hrp then return end
-    local locs = WorldOrigin:FindFirstChild("Locations")
-    local inRaid = false
-    if locs then
-        for i = 1, 5 do
-            local isl = locs:FindFirstChild("Island " .. i)
-            if isl and (isl.Position - hrp.Position).Magnitude < 4500 then
-                inRaid = true
-                break
-            end
-        end
-    end
-    if inRaid then
-        SetStatus("覺醒副本：清怪推進島嶼中")
-        State.QuestTryCount = 0
-        local nearestEnemy, minD = nil, math.huge
-        for _, e in ipairs(EnemiesFolder:GetChildren()) do
-            if IsAlive(e) then
-                local part = GetModelPart(e)
-                if part then
-                    local d = (part.Position - hrp.Position).Magnitude
-                    if d < minD then
-                        minD = d
-                        nearestEnemy = e
-                    end
-                end
-            end
-        end
-        if nearestEnemy then
-            PerformCombatAttack(nearestEnemy)
-            return
-        end
-        if locs then
-            for i = 1, 5 do
-                local isl = locs:FindFirstChild("Island " .. i)
-                if isl and (isl.Position - hrp.Position).Magnitude > 140 then
-                    TweenTo(isl.CFrame * CFrame.new(0, 75, 0))
-                    return
-                end
-            end
-        end
-        return
-    end
-
-    local hasChip = false
-    for _, box in ipairs({ LocalPlayer.Backpack, LocalPlayer.Character }) do
-        if box then
-            for _, t in ipairs(box:GetChildren()) do
-                if t:IsA("Tool") and (t.Name:lower():find("microchip") or t.Name:lower():find("chip")) then
-                    hasChip = true
-                    break
-                end
-            end
-        end
-    end
-    if not hasChip then
-        SetStatus("覺醒副本：購買晶片 (" .. Config.SelectChip .. ")")
-        if tick() - lastRaidActionTick >= 2.0 then
-            lastRaidActionTick = tick()
-            task.spawn(function() SyncInvoke("RaidsNpc", "Select", Config.SelectChip or "Flame") end)
-        end
-        return
-    end
-
-    SetStatus("覺醒副本：進入傳送艙並啟動按鈕")
-    local padCFrame = Sea2 and CFrame.new(-6438.73, 250.64, -4501.50) or CFrame.new(-5017.40, 314.84, -2823.01)
-    if GetDistance(padCFrame) > 8 then
-        TweenTo(padCFrame)
-    else
-        StopTween()
-        SetAntiGravity(true)
-        hrp.CFrame = padCFrame
-        if tick() - lastRaidActionTick >= 1.2 then
-            lastRaidActionTick = tick()
-            SafeInvoke("RaidsNpc", "Start")
-            for _, obj in ipairs(Workspace:GetDescendants()) do
-                if obj:IsA("ClickDetector") and obj.Parent then
-                    local p = obj.Parent
-                    if p:IsA("BasePart") and (p.Position - hrp.Position).Magnitude <= 150 and type(fireclickdetector) == "function" then
-                        pcall(fireclickdetector, obj)
-                    end
-                elseif obj:IsA("ProximityPrompt") and obj.Parent and obj.Parent:IsA("BasePart") and (obj.Parent.Position - hrp.Position).Magnitude <= 150 and type(fireproximityprompt) == "function" then
-                    pcall(fireproximityprompt, obj)
-                end
             end
         end
     end
@@ -1677,53 +1868,67 @@ local function GetMaterialDropdownList()
     return { "無可用材料" }
 end
 
-local function RunSystemDiagnostics()
+--// 深度環境探測器 (抓取周遭 NPC / Remote / 互動元件)
+local function RunDeepEnvironmentDump()
     local lines = {}
-    table.insert(lines, "=== KANLINNIA " .. SCRIPT_VERSION .. " 診斷報告 ===")
-    table.insert(lines, "海域：" .. (Sea3 and "第三海" or (Sea2 and "第二海" or (Sea1 and "第一海" or "未知"))))
-    table.insert(lines, "狀態：" .. State.StatusText)
-    table.insert(lines, "firetouchinterest: " .. (type(firetouchinterest) == "function" and "正常" or "不支援"))
-    table.insert(lines, "fireclickdetector: " .. (type(fireclickdetector) == "function" and "正常" or "不支援"))
-    table.insert(lines, "fireproximityprompt: " .. (type(fireproximityprompt) == "function" and "正常" or "不支援"))
-    table.insert(lines, "getgc 普攻加速: " .. (State.GCCombatController and "已掛鉤" or "使用標準 Remote"))
-    local ok, res = SyncInvoke("Cousin", "Check")
-    table.insert(lines, "抽果實伺服器連線: " .. (ok and ("正常 (" .. tostring(res) .. ")") or "異常"))
-    local report = table.concat(lines, " | ")
-    if type(setclipboard) == "function" then
-        pcall(setclipboard, table.concat(lines, "\n"))
+    table.insert(lines, "=== KANLINNIA " .. SCRIPT_VERSION .. " 深度環境探測報告 ===")
+    table.insert(lines, "海域：" .. seaTag .. " | 狀態：" .. State.StatusText)
+    local hrp = GetHRP()
+    if hrp then
+        table.insert(lines, string.format("當前座標：%.1f, %.1f, %.1f", hrp.Position.X, hrp.Position.Y, hrp.Position.Z))
+        table.insert(lines, "--- 周遭 150 格內 NPC 與互動物件 ---")
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if (obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector")) and obj.Parent then
+                local pos = obj.Parent:IsA("BasePart") and obj.Parent.Position or (obj.Parent:IsA("Model") and GetModelPart(obj.Parent) and GetModelPart(obj.Parent).Position)
+                if pos and (pos - hrp.Position).Magnitude <= 150 then
+                    table.insert(lines, string.format("[%s] %s -> 父物件: %s", obj.ClassName, obj.Name, obj.Parent:GetFullName()))
+                end
+            end
+        end
     end
-    Notify("系統偵錯完成 (已複製報告)", report, 7)
+    table.insert(lines, "--- ReplicatedStorage.Remotes 列表 ---")
+    for _, r in ipairs(Remotes:GetChildren()) do
+        table.insert(lines, r.Name .. " (" .. r.ClassName .. ")")
+    end
+    local fullText = table.concat(lines, "\n")
+    if type(setclipboard) == "function" then
+        pcall(setclipboard, fullText)
+        Notify("深度環境探測完成", "已將周遭 NPC 與 Remote 列表複製到剪貼簿，可直接貼給 AI 修復！", 6)
+    else
+        warn(fullText)
+        Notify("深度環境探測完成", "已輸出至 F9 控制台 (Console)！", 5)
+    end
 end
 
 --// ==========================================
---// 建立官方 Rayfield Gen2 分頁與控制項
+--// 建立官方 Rayfield Gen2 分頁 (全繁體中文)
 --// ==========================================
 local Tabs = {
-    Main = Window:CreateTab({ name = "自動農等 / Boss", icon = "rbxassetid://10734950309" }),
+    Main = Window:CreateTab({ name = "自動農等 / 首領", icon = "rbxassetid://10734950309" }),
     RaidPrep = Window:CreateTab({ name = "覺醒前置 / 副本", icon = "rbxassetid://10723407389" }),
     Dragon = Window:CreateTab({ name = "龍族道場 / 霸氣", icon = "rbxassetid://10734949856" }),
     Race = Window:CreateTab({ name = "種族進化 V2/3/4", icon = "rbxassetid://10747373176" }),
     Quest = Window:CreateTab({ name = "進階任務 / 事件", icon = "rbxassetid://10723345749" }),
-    Sea = Window:CreateTab({ name = "駕船出海 / 海怪", icon = "rbxassetid://10709782497" }),
+    Sea = Window:CreateTab({ name = "駕船出海 / 釣魚", icon = "rbxassetid://10709782497" }),
     Teleport = Window:CreateTab({ name = "全中文島嶼傳送", icon = "rbxassetid://10734886202" }),
-    Shop = Window:CreateTab({ name = "完整商店", icon = "rbxassetid://10734952273" }),
-    StatsFruit = Window:CreateTab({ name = "加點 / 果實 / ESP", icon = "rbxassetid://10723346959" }),
-    Misc = Window:CreateTab({ name = "普攻設定 / 偵錯", icon = "rbxassetid://10734950020" })
+    Shop = Window:CreateTab({ name = "完整功能商店", icon = "rbxassetid://10734952273" }),
+    StatsFruit = Window:CreateTab({ name = "加點 / 果實 / 透視", icon = "rbxassetid://10723346959" }),
+    Misc = Window:CreateTab({ name = "普攻設定 / 探測器", icon = "rbxassetid://10734950020" })
 }
 
---// 分頁 1：自動農等 / Boss
+--// 分頁 1：自動農等 / 首領
 Tabs.Main:CreateButton({
-    name = "⏹ 緊急停止全部自動化 (一鍵關閉所有農怪與飛行)",
+    name = "⏹ 緊急停止全部自動化 (一鍵關閉農怪、副本與駕船)",
     callback = StopAllAutomation
 })
 Tabs.Main:CreateDivider()
 
 Tabs.Main:CreateDropdown({
-    name = "選擇武器類型 (拳法選 Melee)",
-    options = { "Melee", "Sword", "Blox Fruit", "Gun" },
-    default = "Melee",
-    flag = "WeaponTool",
-    callback = function(v) Config.WeaponTool = v end
+    name = "選擇使用武器類型",
+    options = { "格鬥拳法 (Melee)", "劍術 (Sword)", "惡魔果實 (Blox Fruit)", "槍械 (Gun)" },
+    default = "格鬥拳法 (Melee)",
+    flag = "WeaponToolCN",
+    callback = function(v) Config.WeaponTool = WeaponMap[v] or "Melee" end
 })
 
 State.ToggleControls["AutoFarmLevel"] = Tabs.Main:CreateToggle({
@@ -1779,14 +1984,14 @@ State.ToggleControls["AutoCollectChest"] = Tabs.Main:CreateToggle({
 Tabs.Main:CreateDivider()
 
 Tabs.Main:CreateDropdown({
-    name = "選擇指定 Boss",
+    name = "選擇指定首領 (Boss)",
     options = GetBossDropdownList(),
     flag = "ChooseBoss",
     callback = function(v) Config.ChooseBoss = v end
 })
 
 State.ToggleControls["AutoAttackBoss"] = Tabs.Main:CreateToggle({
-    name = "自動討伐指定 Boss",
+    name = "自動討伐指定首領",
     default = false,
     flag = "AutoAttackBoss",
     callback = function(v)
@@ -1796,7 +2001,7 @@ State.ToggleControls["AutoAttackBoss"] = Tabs.Main:CreateToggle({
 })
 
 State.ToggleControls["AutoAttackAllBoss"] = Tabs.Main:CreateToggle({
-    name = "自動討伐所有生成 Boss",
+    name = "自動討伐所有已生成首領",
     default = false,
     flag = "AutoAttackAllBoss",
     callback = function(v)
@@ -1849,24 +2054,28 @@ Tabs.RaidPrep:CreateDivider()
 
 Tabs.RaidPrep:CreateDropdown({
     name = "選擇覺醒副本晶片",
-    options = { "Flame", "Ice", "Quake", "Light", "Dark", "Spider", "Rumble", "Magma", "Buddha", "Sand", "Phoenix", "Dough" },
-    default = "Flame",
-    flag = "SelectChip",
-    callback = function(v) Config.SelectChip = v end
+    options = {
+        "火焰晶片 (Flame)", "冰凍晶片 (Ice)", "震震晶片 (Quake)", "閃光晶片 (Light)",
+        "黑暗晶片 (Dark)", "蜘蛛晶片 (Spider)", "響雷晶片 (Rumble)", "岩漿晶片 (Magma)",
+        "大佛晶片 (Buddha)", "砂礫晶片 (Sand)", "不死鳥晶片 (Phoenix)", "糯米/麵團晶片 (Dough)"
+    },
+    default = "火焰晶片 (Flame)",
+    flag = "SelectChipCN",
+    callback = function(v) Config.SelectChip = ChipMap[v] or "Flame" end
 })
 
 Tabs.RaidPrep:CreateButton({
-    name = "立即購買選定副本晶片",
+    name = "立即購買選定副本晶片 (雙協定修復版)",
     callback = function()
         task.spawn(function()
-            local _, res = SyncInvoke("RaidsNpc", "Select", Config.SelectChip)
-            Notify(SCRIPT_TITLE, "晶片購買結果：" .. tostring(res or "已發送請求"), 3)
+            local res = BuyRaidChip(Config.SelectChip)
+            Notify(SCRIPT_TITLE, "晶片購買回應：" .. tostring(res or "已發送購買請求"), 3.5)
         end)
     end
 })
 
 State.ToggleControls["AutoRaid"] = Tabs.RaidPrep:CreateToggle({
-    name = "全自動覺醒副本 (買晶片 + 進艙啟動 + 1~5島清怪)",
+    name = "全自動覺醒副本 (自動買晶片 + 進艙啟動 + 1~5島清怪)",
     default = false,
     flag = "AutoRaid",
     callback = function(v)
@@ -1877,7 +2086,7 @@ State.ToggleControls["AutoRaid"] = Tabs.RaidPrep:CreateToggle({
 
 --// 分頁 3：龍族道場 / 霸氣
 Tabs.Dragon:CreateButton({
-    name = "一鍵飛往龍族道場 (Dragon Dojo)",
+    name = "一鍵飛往龍族道場",
     callback = function()
         if Sea3 then
             TweenTo(CFrame.new(5863.45, 1208.35, 872.60))
@@ -1898,7 +2107,7 @@ State.ToggleControls["AutoDragonDojo"] = Tabs.Dragon:CreateToggle({
 })
 
 State.ToggleControls["AutoRainbowHaki"] = Tabs.Dragon:CreateToggle({
-    name = "全自動彩色武裝色任務 (自動接任討伐 5 Boss)",
+    name = "全自動彩色武裝色任務 (自動接任討伐 5 首領)",
     default = false,
     flag = "AutoRainbowHaki",
     callback = function(v)
@@ -1929,7 +2138,7 @@ State.ToggleControls["AutoRaceV2"] = Tabs.Race:CreateToggle({
 })
 
 State.ToggleControls["AutoRaceV3"] = Tabs.Race:CreateToggle({
-    name = "全自動種族 V3 進化 (第二海 Arowe 接任/回報)",
+    name = "全自動種族 V3 進化 (第二海接任與回報)",
     default = false,
     flag = "AutoRaceV3",
     callback = function(v)
@@ -1941,21 +2150,24 @@ State.ToggleControls["AutoRaceV3"] = Tabs.Race:CreateToggle({
 Tabs.Race:CreateDivider()
 
 Tabs.Race:CreateButton({
-    name = "傳送至時間神殿 (Temple of Time)",
+    name = "傳送至時間神殿",
     callback = function()
         SafeInvoke("requestEntrance", Vector3.new(28282.57, 14896.85, 105.10))
     end
 })
 
 Tabs.Race:CreateButton({
-    name = "自動飛往並拉動神殿拉桿 (Pull Lever)",
+    name = "自動飛往並拉動神殿拉桿",
     callback = PullTempleLever
 })
 
 Tabs.Race:CreateDropdown({
     name = "選擇目標種族試煉大門",
-    options = { "Auto (自動偵測種族)", "Human (人類)", "Shark (魚人)", "Angel (天使)", "Rabbit (兔子)", "Cyborg (賽博格)", "Ghoul (食屍鬼)" },
-    default = "Auto (自動偵測種族)",
+    options = {
+        "自動偵測當前種族 (Auto)", "人類試煉大門 (Human)", "魚人試煉大門 (Shark)",
+        "天使試煉大門 (Angel)", "兔子試煉大門 (Rabbit)", "賽博格試煉大門 (Cyborg)", "食屍鬼試煉大門 (Ghoul)"
+    },
+    default = "自動偵測當前種族 (Auto)",
     flag = "SelectedRaceDoor",
     callback = function(v) Config.SelectedRaceDoor = v end
 })
@@ -1994,7 +2206,7 @@ State.ToggleControls["AutoFarmBones"] = Tabs.Quest:CreateToggle({
 })
 
 Tabs.Quest:CreateButton({
-    name = "骨頭隨機抽獎 (Death King)",
+    name = "骨頭隨機抽獎 (死亡之王)",
     callback = function() SafeInvoke("Bones", "Buy", 1, 1) end
 })
 
@@ -2009,7 +2221,7 @@ State.ToggleControls["AutoCakePrince"] = Tabs.Quest:CreateToggle({
 })
 
 State.ToggleControls["AutoEliteHunter"] = Tabs.Quest:CreateToggle({
-    name = "自動精英獵人 (Elite Hunter)",
+    name = "自動精英獵人",
     default = false,
     flag = "AutoEliteHunter",
     callback = function(v)
@@ -2038,17 +2250,29 @@ State.ToggleControls["AutoFactory"] = Tabs.Quest:CreateToggle({
     end
 })
 
---// 分頁 6：駕船出海 / 海怪
+--// 分頁 6：駕船出海 / 釣魚
 Tabs.Sea:CreateDropdown({
     name = "選擇自動購買船隻",
-    options = { "Guardian", "PirateGrandBrigade", "Sentinel", "PirateBrigade", "Enforcer", "Miracle" },
-    default = "Guardian",
-    flag = "SelectBoat",
-    callback = function(v) Config.SelectBoat = v end
+    options = {
+        "守護者號 (Guardian)", "海賊大帆船 (PirateGrandBrigade)", "哨兵號 (Sentinel)",
+        "海賊雙桅船 (PirateBrigade)", "執法者號 (Enforcer)", "奇蹟號 (Miracle)"
+    },
+    default = "守護者號 (Guardian)",
+    flag = "SelectBoatCN",
+    callback = function(v) Config.SelectBoat = BoatMap[v] or "Guardian" end
+})
+
+Tabs.Sea:CreateSlider({
+    name = "船隻巡航加速倍率 (預設 220)",
+    min = 80,
+    max = 380,
+    default = 220,
+    flag = "BoatSpeed",
+    callback = function(v) Config.BoatSpeed = v end
 })
 
 State.ToggleControls["AutoSailSea"] = Tabs.Sea:CreateToggle({
-    name = "全自動買船駕船出海巡航 (遇怪自動開打)",
+    name = "全自動買船駕船出海巡航 (防卡岸邊 + 高速推進)",
     default = false,
     flag = "AutoSailSea",
     callback = function(v)
@@ -2078,7 +2302,7 @@ State.ToggleControls["AutoMirageIsland"] = Tabs.Sea:CreateToggle({
 })
 
 State.ToggleControls["AutoCollectAzureEmber"] = Tabs.Sea:CreateToggle({
-    name = "自動收集狐狸島藍焰 (Azure Ember)",
+    name = "自動收集狐狸島藍焰",
     default = false,
     flag = "AutoCollectAzureEmber",
     callback = function(v)
@@ -2087,8 +2311,41 @@ State.ToggleControls["AutoCollectAzureEmber"] = Tabs.Sea:CreateToggle({
     end
 })
 
+Tabs.Sea:CreateDivider()
+
+Tabs.Sea:CreateDropdown({
+    name = "選擇自動購買魚餌類型",
+    options = {
+        "基礎魚餌 (Basic Bait)", "海帶魚餌 (Kelp Bait)", "優質魚餌 (Good Bait)",
+        "寒冰魚餌 (Frozen Bait)", "深海魚餌 (Abyssal Bait)"
+    },
+    default = "基礎魚餌 (Basic Bait)",
+    flag = "SelectBaitCN",
+    callback = function(v) Config.SelectBait = BaitMap[v] or "Basic Bait" end
+})
+
+Tabs.Sea:CreateButton({
+    name = "立即購買選定魚餌 (10 個)",
+    callback = function()
+        task.spawn(function()
+            local _, res = SyncInvoke("Fishing", "BuyBait", Config.SelectBait, 10)
+            if res == nil then
+                _, res = SyncInvoke("BuyBait", Config.SelectBait, 10)
+            end
+            Notify(SCRIPT_TITLE, "魚餌購買回應：" .. tostring(res or "已發送購買請求"), 3)
+        end)
+    end
+})
+
+State.ToggleControls["AutoBuyBait"] = Tabs.Sea:CreateToggle({
+    name = "釣魚時魚餌不足自動購買",
+    default = true,
+    flag = "AutoBuyBait",
+    callback = function(v) Config.AutoBuyBait = v end
+})
+
 State.ToggleControls["AutoFishing"] = Tabs.Sea:CreateToggle({
-    name = "全自動釣魚 (自動裝備釣竿 + 偵測浮標收竿)",
+    name = "全自動釣魚 (自動買餌 + 偵測浮標下沉收竿)",
     default = false,
     flag = "AutoFishing",
     callback = function(v) Config.AutoFishing = v end
@@ -2096,17 +2353,17 @@ State.ToggleControls["AutoFishing"] = Tabs.Sea:CreateToggle({
 
 --// 分頁 7：全中文島嶼傳送
 Tabs.Teleport:CreateButton({
-    name = "傳送至第一海 (Sea 1)",
+    name = "傳送至第一海",
     callback = function() SafeInvoke("TravelMain") end
 })
 
 Tabs.Teleport:CreateButton({
-    name = "傳送至第二海 (Sea 2)",
+    name = "傳送至第二海",
     callback = function() SafeInvoke("TravelDressrosa") end
 })
 
 Tabs.Teleport:CreateButton({
-    name = "傳送至第三海 (Sea 3)",
+    name = "傳送至第三海",
     callback = function() SafeInvoke("TravelZou") end
 })
 
@@ -2138,7 +2395,7 @@ Tabs.Teleport:CreateButton({
     callback = StopTween
 })
 
---// 分頁 8：完整商店
+--// 分頁 8：完整功能商店
 local ShopItems = {
     { "購買月步 (Geppo)", { "BuyHaki", "Geppo" } },
     { "購買武裝色霸氣 (Buso)", { "BuyHaki", "Buso" } },
@@ -2177,13 +2434,13 @@ for _, entry in ipairs(ShopItems) do
     })
 end
 
---// 分頁 9：加點 / 果實 / ESP
+--// 分頁 9：加點 / 果實 / 透視
 Tabs.StatsFruit:CreateDropdown({
     name = "選擇自動加點屬性",
-    options = { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" },
-    default = "Melee",
-    flag = "SelectedStat",
-    callback = function(v) Config.SelectedStat = v end
+    options = { "近戰 (Melee)", "防禦 (Defense)", "刀劍 (Sword)", "槍砲 (Gun)", "惡魔果實 (Demon Fruit)" },
+    default = "近戰 (Melee)",
+    flag = "SelectedStatCN",
+    callback = function(v) Config.SelectedStat = StatMap[v] or "Melee" end
 })
 
 State.ToggleControls["AutoStats"] = Tabs.StatsFruit:CreateToggle({
@@ -2196,7 +2453,7 @@ State.ToggleControls["AutoStats"] = Tabs.StatsFruit:CreateToggle({
 Tabs.StatsFruit:CreateDivider()
 
 Tabs.StatsFruit:CreateButton({
-    name = "立即隨機抽取果實 (Zioles)",
+    name = "立即隨機抽取惡魔果實",
     callback = function() BuyRandomFruitNow(false) end
 })
 
@@ -2235,69 +2492,69 @@ State.ToggleControls["AutoStoreFruit"] = Tabs.StatsFruit:CreateToggle({
 Tabs.StatsFruit:CreateDivider()
 
 State.ToggleControls["ESPFruit"] = Tabs.StatsFruit:CreateToggle({
-    name = "惡魔果實透視 (ESP Fruit)",
+    name = "惡魔果實位置透視",
     default = false,
     flag = "ESPFruit",
     callback = function(v) Config.ESPFruit = v end
 })
 
 State.ToggleControls["ESPChest"] = Tabs.StatsFruit:CreateToggle({
-    name = "寶箱位置透視 (ESP Chest)",
+    name = "寶箱位置透視",
     default = false,
     flag = "ESPChest",
     callback = function(v) Config.ESPChest = v end
 })
 
 State.ToggleControls["ESPPlayer"] = Tabs.StatsFruit:CreateToggle({
-    name = "玩家位置透視 (ESP Player)",
+    name = "玩家位置透視",
     default = false,
     flag = "ESPPlayer",
     callback = function(v) Config.ESPPlayer = v end
 })
 
---// 分頁 10：普攻設定 / 偵錯
+--// 分頁 10：普攻設定 / 探測器
 Tabs.Misc:CreateButton({
-    name = "🔍 執行全系統偵錯掃描 (自動複製診斷報告)",
-    callback = RunSystemDiagnostics
+    name = "📡 深度環境探測器 (抓取周遭 NPC 與 Remote 並複製)",
+    callback = RunDeepEnvironmentDump
 })
 
 State.ToggleControls["AutoPunch"] = Tabs.Misc:CreateToggle({
-    name = "全自動普攻連擊 (Auto Punch)",
+    name = "全自動普攻連擊",
     default = true,
     flag = "AutoPunch",
     callback = function(v) Config.AutoPunch = v end
 })
 
 State.ToggleControls["FastAttack"] = Tabs.Misc:CreateToggle({
-    name = "極速攻速連擊 (Fast Attack)",
+    name = "極速攻速連擊",
     default = true,
     flag = "FastAttack",
     callback = function(v) Config.FastAttack = v end
 })
 
 State.ToggleControls["AutoSkill"] = Tabs.Misc:CreateToggle({
-    name = "自動施放招式總開關 (Auto Skill)",
+    name = "自動施放招式總開關",
     default = true,
     flag = "AutoSkill",
     callback = function(v) Config.AutoSkill = v end
 })
 
 State.ToggleControls["SkillZ"] = Tabs.Misc:CreateToggle({
-    name = "施放 Z 招式",
+    name = "自動施放 Z 招式",
     default = true,
     flag = "SkillZ",
     callback = function(v) Config.SkillZ = v end
 })
 
 State.ToggleControls["SkillX"] = Tabs.Misc:CreateToggle({
-    name = "施放 X 招式",
+    name = "自動施放 X 招式",
     default = true,
     flag = "SkillX",
     callback = function(v) Config.SkillX = v end
 })
 
 State.ToggleControls["SkillC"] = Tabs.Misc:CreateToggle({
-    name = "施放 C 招式",
+    name = "自動施放 C 招式",
     default = true,
     flag = "SkillC",
     callback = function(v) Config.SkillC = v end
@@ -2318,14 +2575,14 @@ State.ToggleControls["AutoKen"] = Tabs.Misc:CreateToggle({
 })
 
 State.ToggleControls["BringMob"] = Tabs.Misc:CreateToggle({
-    name = "自動聚怪 (Bring Mob)",
+    name = "自動聚怪",
     default = true,
     flag = "BringMob",
     callback = function(v) Config.BringMob = v end
 })
 
 Tabs.Misc:CreateSlider({
-    name = "飛行速度 (Tween Speed)",
+    name = "飛行移動速度 (預設 300)",
     min = 80,
     max = 450,
     default = 300,
@@ -2491,7 +2748,7 @@ task.spawn(function()
             end
 
             if Config.AutoAttackBoss and Config.ChooseBoss ~= "" and Config.ChooseBoss ~= "目前無已載入 Boss" then
-                SetStatus("討伐指定 Boss：" .. Config.ChooseBoss)
+                SetStatus("討伐指定首領：" .. Config.ChooseBoss)
                 local boss = FindEnemyByNames({ Config.ChooseBoss })
                 if boss then
                     PerformCombatAttack(boss)
@@ -2505,7 +2762,7 @@ task.spawn(function()
             if Config.AutoAttackAllBoss then
                 for _, e in ipairs(EnemiesFolder:GetChildren()) do
                     if IsAlive(e) and e:GetAttribute("IsBoss") then
-                        SetStatus("討伐 Boss：" .. e.Name)
+                        SetStatus("討伐首領：" .. e.Name)
                         PerformCombatAttack(e)
                         return
                     end
@@ -2621,9 +2878,12 @@ task.spawn(function()
     end
 end)
 
---// 次要背景迴圈 (屬性加點 / 存果 / 釣魚 / 見聞色)
+--// 次要背景迴圈 (屬性加點 / 存果 / 自動買餌與釣魚 / 見聞色)
 local lastFishCastTick = 0
+local lastBaitBuyTick = 0
+local lastBobberY = nil
 local lastKenTick = 0
+
 task.spawn(function()
     while State.Running do
         pcall(function()
@@ -2640,8 +2900,15 @@ task.spawn(function()
             if Config.AutoStoreFruit then
                 StoreAllBackpackFruits()
             end
-            --// 修復釣魚邏輯：檢查是否已拋竿（浮標存在），避免立刻收回
+
+            --// 修復釣魚邏輯：自動購買魚餌 + 偵測浮標下沉收竿
             if Config.AutoFishing then
+                if Config.AutoBuyBait and (tick() - lastBaitBuyTick >= 15.0) then
+                    lastBaitBuyTick = tick()
+                    SafeInvoke("Fishing", "BuyBait", Config.SelectBait, 5)
+                    SafeInvoke("BuyBait", Config.SelectBait, 5)
+                end
+
                 local char = LocalPlayer.Character
                 local hum = char and char:FindFirstChildOfClass("Humanoid")
                 local tool = char and char:FindFirstChildWhichIsA("Tool")
@@ -2654,17 +2921,32 @@ task.spawn(function()
                         end
                     end
                 end
+
                 if tool and tool.Name:lower():find("rod") then
                     local bobber = tool:FindFirstChild("Bobber", true) or Workspace:FindFirstChild(LocalPlayer.Name .. "_Bobber")
-                    if not bobber and (tick() - lastFishCastTick >= 2.0) then
-                        lastFishCastTick = tick()
-                        tool:Activate()
-                    elseif bobber and (tick() - lastFishCastTick >= 6.5) then
-                        lastFishCastTick = tick()
-                        tool:Activate()
+                    if not bobber then
+                        lastBobberY = nil
+                        if tick() - lastFishCastTick >= 2.0 then
+                            lastFishCastTick = tick()
+                            tool:Activate()
+                        end
+                    else
+                        local bPart = bobber:IsA("BasePart") and bobber or bobber:FindFirstChildWhichIsA("BasePart")
+                        if bPart then
+                            local curY = bPart.Position.Y
+                            -- 偵測到浮標突然下沉超過 0.65 格（魚咬餌）或超過 12 秒保底收竿
+                            if (lastBobberY and (lastBobberY - curY) > 0.65) or (tick() - lastFishCastTick >= 12.0) then
+                                lastFishCastTick = tick()
+                                lastBobberY = nil
+                                tool:Activate()
+                            else
+                                lastBobberY = curY
+                            end
+                        end
                     end
                 end
             end
+
             if Config.AutoKen and CommE then
                 local char = LocalPlayer.Character
                 if char and not char:FindFirstChild("Highlight") and (tick() - lastKenTick >= 2.5) then
@@ -2673,7 +2955,7 @@ task.spawn(function()
                 end
             end
         end)
-        task.wait(0.5)
+        task.wait(0.35)
     end
 end)
 
@@ -2750,7 +3032,10 @@ _G.KANLINNIA_CLEANUP = function()
     for _, conn in ipairs(State.Connections) do
         pcall(function() conn:Disconnect() end)
     end
+    if MiniIconGui and MiniIconGui.Parent then
+        pcall(function() MiniIconGui:Destroy() end)
+    end
     pcall(function() Rayfield:Destroy() end)
 end
 
-Notify(SCRIPT_TITLE, "V2.00 官方 Rayfield Gen2 完整重構版載入完成！", 5)
+Notify(SCRIPT_TITLE, "V2.10 全中文化與功能修復版載入完成！點擊左上角圓形圖示可縮小/展開視窗。", 5)
