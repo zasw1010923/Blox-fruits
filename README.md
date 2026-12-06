@@ -5,7 +5,7 @@ if _G.KANLINNIA_CLEANUP then
     task.wait(0.15)
 end
 
-local SCRIPT_VERSION = "V3.11"
+local SCRIPT_VERSION = "V3.20"
 local SCRIPT_TITLE = "KANLINNIA hubX 喜蝦 " .. SCRIPT_VERSION
 
 local Players = game:GetService("Players")
@@ -22,7 +22,7 @@ local CoreGui = game:GetService("CoreGui")
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
---// 清理舊版殘留介面
+--// 清理舊版殘留介面與踏板
 for _, root in ipairs({ CoreGui, PlayerGui }) do
     for _, g in ipairs(root:GetChildren()) do
         if g:IsA("ScreenGui") and (g.Name:find("KANLINNIA") or g.Name:find("Rayfield")) then
@@ -39,8 +39,11 @@ pcall(function()
         end
     end
 end)
+if Workspace:FindFirstChild("KANLINNIA_WaterPad") then
+    pcall(function() Workspace.KANLINNIA_WaterPad:Destroy() end)
+end
 
---// 載入官方 Rayfield Gen2 UI
+--// 載入 Rayfield Gen2 UI
 local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
 
 local Camera = Workspace.CurrentCamera
@@ -123,7 +126,7 @@ local Config = {
     AutoKen = false,
     AutoRaceSkillT = false,
     AutoSafeMode = false,
-    SafeHealthPct = 28,
+    SafeHealthPct = 30,
     WaterWalk = false,
     InfiniteJump = false,
 
@@ -179,6 +182,7 @@ local Config = {
 local State = {
     Running = true,
     StatusText = "待機中",
+    IsHealing = false,
     Connections = {},
     ActiveTween = nil,
     LastTweenTarget = nil,
@@ -190,8 +194,7 @@ local State = {
     QuestTryCount = 0,
     LastQuestNpcName = "",
     ToggleControls = {},
-    LearnedNPCs = {},
-    LearnedRemotes = {}
+    LearnedNPCs = {}
 }
 
 local Window = Rayfield:CreateWindow({
@@ -201,69 +204,73 @@ local Window = Rayfield:CreateWindow({
     configuration = {
         enabled = true,
         folderName = "KANLINNIA_HubX",
-        fileName = "Config_V311"
+        fileName = "Config_V320"
     }
 })
 
---// 修復：將縮小膠囊按鈕從頂部移至左側中段，並允許自由拖曳
+--// ==========================================
+--// 修復 1：強制攔截並重定位 Rayfield 縮小膠囊（徹底移除頂部阻擋）
+--// ==========================================
 task.spawn(function()
     local guiParent = CoreGui
     pcall(function() if type(gethui) == "function" then guiParent = gethui() end end)
 
-    local function EnableFreeDrag(pillObj)
-        if not pillObj or pillObj:GetAttribute("KANLINNIA_Draggable") then return end
-        pillObj:SetAttribute("KANLINNIA_Draggable", true)
-        local dragging, dragStart, startPos = false, nil, nil
-        pillObj.InputBegan:Connect(function(input)
+    local pillCustomPos = UDim2.new(0, 14, 0.5, 0)
+    local isDraggingPill = false
+
+    local function BindPillDrag(pillFrame)
+        if not pillFrame or pillFrame:GetAttribute("KANLINNIA_PillBound") then return end
+        pillFrame:SetAttribute("KANLINNIA_PillBound", true)
+        local dragStart, startPos = nil, nil
+        pillFrame.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = true
+                isDraggingPill = true
                 dragStart = input.Position
-                startPos = pillObj.Position
+                startPos = pillFrame.Position
             end
         end)
         UserInputService.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            if isDraggingPill and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 local delta = input.Position - dragStart
-                pillObj.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+                pillCustomPos = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+                pillFrame.Position = pillCustomPos
             end
         end)
         UserInputService.InputEnded:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = false
+                isDraggingPill = false
             end
         end)
     end
 
-    local function PatchPill(desc)
-        if desc:IsA("TextLabel") then
-            if desc.Text == "Rayfield" or desc.Text == "KANLINNIA hubX 喜蝦" then
-                desc.Text = "KANLINNIA hubX 喜蝦"
-                local container = desc.Parent
-                if container and container:IsA("GuiObject") then
-                    if container.Parent and container.Parent:IsA("GuiObject") and container.Parent.AbsoluteSize.Y < 90 then
-                        container = container.Parent
+    table.insert(State.Connections, RunService.RenderStepped:Connect(function()
+        if not State.Running then return end
+        for _, gui in ipairs(guiParent:GetChildren()) do
+            if gui:IsA("ScreenGui") and gui.Name:find("Rayfield") then
+                for _, child in ipairs(gui:GetDescendants()) do
+                    if child:IsA("TextLabel") then
+                        if child.Text == "Rayfield" then
+                            child.Text = "KANLINNIA hubX 喜蝦"
+                        elseif child.Text == "Tap to show" then
+                            child.Text = "點擊展開介面"
+                        end
                     end
-                    if not container:GetAttribute("KANLINNIA_Repositioned") then
-                        container:SetAttribute("KANLINNIA_Repositioned", true)
-                        container.AnchorPoint = Vector2.new(0, 0.5)
-                        container.Position = UDim2.new(0, 14, 0.5, 0)
+                    -- 偵測 Rayfield 縮小後的膠囊外框（寬度 90~340、高度 24~75，且位於頂部 Y < 110）
+                    if child:IsA("Frame") and child.Visible then
+                        local sz = child.AbsoluteSize
+                        if sz.X >= 90 and sz.X <= 340 and sz.Y >= 24 and sz.Y <= 75 then
+                            if child.Parent == gui or (child.Parent and child.Parent:IsA("ScreenGui")) then
+                                BindPillDrag(child)
+                                if not isDraggingPill and child.AbsolutePosition.Y < 110 then
+                                    child.AnchorPoint = Vector2.new(0, 0.5)
+                                    child.Position = pillCustomPos
+                                end
+                            end
+                        end
                     end
-                    EnableFreeDrag(container)
                 end
-            elseif desc.Text == "Tap to show" then
-                desc.Text = "點擊展開介面"
             end
         end
-    end
-
-    for _, d in ipairs(guiParent:GetDescendants()) do PatchPill(d) end
-    table.insert(State.Connections, guiParent.DescendantAdded:Connect(function(desc)
-        task.defer(function()
-            PatchPill(desc)
-            if desc:IsA("TextLabel") then
-                desc:GetPropertyChangedSignal("Text"):Connect(function() PatchPill(desc) end)
-            end
-        end)
     end))
 end)
 
@@ -433,18 +440,15 @@ local function StopAllAutomation()
             SetToggleState(k, false)
         end
     end
+    State.IsHealing = false
     StopBoatNavigation()
     StopTween()
     SetStatus("已緊急停止全部自動化")
     Notify(SCRIPT_TITLE, "已關閉所有自動農怪、副本與駕船開關！", 3)
 end
 
---// 背景自動學習 NPC 與 Remote
 local function RunBackgroundAutoCalibration()
     pcall(function()
-        for _, r in ipairs(Remotes:GetChildren()) do
-            State.LearnedRemotes[r.Name] = r.ClassName
-        end
         local npcs = Workspace:FindFirstChild("NPCs")
         if npcs then
             for _, npc in ipairs(npcs:GetChildren()) do
@@ -476,21 +480,19 @@ local function RunDeepEnvironmentDump()
             end
         end
     end
-    table.insert(lines, "--- 已學習 NPC 座標 ---")
-    for n, pos in pairs(State.LearnedNPCs) do
-        table.insert(lines, string.format("%s = %.1f, %.1f, %.1f", n, pos.X, pos.Y, pos.Z))
-    end
     local fullText = table.concat(lines, "\n")
     if type(setclipboard) == "function" then
         pcall(setclipboard, fullText)
-        Notify("診斷報告已複製", "已將周遭互動物件與 NPC 座標複製到剪貼簿！", 5)
+        Notify("診斷報告已複製", "已將周遭互動物件與座標複製到剪貼簿！", 5)
     else
         warn(fullText)
         Notify("診斷報告已輸出", "已輸出至 F9 控制台！", 4)
     end
 end
 
+--// ==========================================
 --// 傳送門與飛行引擎
+--// ==========================================
 local function FindNearestPortal(targetPos)
     local portals = {}
     if Sea3 then
@@ -581,7 +583,9 @@ local function TweenTo(targetCFrame, customSpeed)
     tween:Play()
 end
 
---// 戰鬥 Hook 與攻擊系統
+--// ==========================================
+--// 戰鬥 Hook、殘血高空回血鎖定與攻擊系統
+--// ==========================================
 local function ScanCombatHooks()
     if type(getgc) == "function" then
         pcall(function()
@@ -670,20 +674,44 @@ local function BringMobs(anchorEnemy, anchorCFrame)
     end
 end
 
+--// 修復 4：獨立回血鎖定檢查（血量低於門檻時鎖定在 260 格高空直到回滿 75%）
+local function CheckAndHandleSafeMode()
+    if not Config.AutoSafeMode then
+        State.IsHealing = false
+        return false
+    end
+    local char = LocalPlayer.Character
+    local hrp = GetHRP()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.MaxHealth <= 0 then return false end
+
+    local hpPct = (hum.Health / hum.MaxHealth) * 100
+    if hpPct <= Config.SafeHealthPct then
+        State.IsHealing = true
+    elseif hpPct >= 75 then
+        State.IsHealing = false
+    end
+
+    if State.IsHealing then
+        StopTween()
+        SetAntiGravity(true)
+        SetStatus(string.format("殘血高空回血中 (%.0f%% / 75%%)", hpPct))
+        if hrp.Position.Y < 450 then
+            hrp.CFrame = CFrame.new(hrp.Position.X, hrp.Position.Y + 260, hrp.Position.Z)
+        end
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        return true
+    end
+    return false
+end
+
 local function PerformCombatAttack(targetEnemy, overrideWeaponType, customYOffset)
+    if CheckAndHandleSafeMode() then return end
+
     local char = LocalPlayer.Character
     local hrp = GetHRP()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not char or not hrp or not hum or not IsAlive(targetEnemy) then return end
-
-    if Config.AutoSafeMode and hum.MaxHealth > 0 then
-        local hpPct = (hum.Health / hum.MaxHealth) * 100
-        if hpPct <= Config.SafeHealthPct then
-            SetStatus(string.format("殘血保命升空回血 (%.0f%%)", hpPct))
-            TweenTo(hrp.CFrame + Vector3.new(0, 120, 0), 380)
-            return
-        end
-    end
 
     local tool = EquipWeapon(overrideWeaponType)
     if Config.AutoHaki and not char:FindFirstChild("HasBuso") and (tick() - lastHakiTick >= 2.5) then
@@ -764,7 +792,7 @@ local function PerformCombatAttack(targetEnemy, overrideWeaponType, customYOffse
 end
 
 --// ==========================================
---// 穿牆＋防卡建築雙軌推進駕船系統
+--// 修復 2：貼水低空巡航駕船系統（越過所有海面石頭）
 --// ==========================================
 local function FindAnySeaEventTarget()
     for _, enemy in ipairs(EnemiesFolder:GetChildren()) do
@@ -874,7 +902,7 @@ local function RunAutoSailAndSeaFarm()
 
     StopTween()
     SetAntiGravity(false)
-    SetStatus("全速穿牆駕船向外海巡航 (" .. tostring(Config.BoatSpeed) .. ")")
+    SetStatus("貼水低空駕船巡航（越過礁石不卡船）")
 
     if not boatSteerConnection then
         lastStuckCheckTick = tick()
@@ -894,7 +922,6 @@ local function RunAutoSailAndSeaFarm()
                 return
             end
 
-            -- 解除船隻與玩家碰撞，避免穿過碼頭或島嶼時卡在建築物裡
             for _, part in ipairs(b:GetDescendants()) do
                 if part:IsA("BasePart") then
                     part.Anchored = false
@@ -907,28 +934,29 @@ local function RunAutoSailAndSeaFarm()
                 end
             end
 
-            -- 卡船自動抬升脫困偵測
+            -- 遇到高聳地形卡住時自動抬升 45 格越過
             local now = tick()
             local extraLiftY = 0
-            if now - lastStuckCheckTick >= 1.4 then
-                if lastStuckCheckPos and (s.Position - lastStuckCheckPos).Magnitude < 4.5 then
-                    extraLiftY = 35
+            if now - lastStuckCheckTick >= 1.2 then
+                if lastStuckCheckPos and (s.Position - lastStuckCheckPos).Magnitude < 5.0 then
+                    extraLiftY = 45
                 end
                 lastStuckCheckTick = now
                 lastStuckCheckPos = s.Position
             end
 
-            local deepGoal = Sea3 and Vector3.new(-38000, s.Position.Y, 26000) or (Sea2 and Vector3.new(-19500, s.Position.Y, 19500) or Vector3.new(26000, s.Position.Y, 26000))
+            local deepGoal = Sea3 and Vector3.new(-38000, 28, 26000) or (Sea2 and Vector3.new(-19500, 28, 19500) or Vector3.new(26000, 28, 26000))
             local flatVec = Vector3.new(deepGoal.X - s.Position.X, 0, deepGoal.Z - s.Position.Z)
             if flatVec.Magnitude < 300 then
-                deepGoal = Vector3.new(-deepGoal.X, s.Position.Y, -deepGoal.Z)
+                deepGoal = Vector3.new(-deepGoal.X, 28, -deepGoal.Z)
                 flatVec = Vector3.new(deepGoal.X - s.Position.X, 0, deepGoal.Z - s.Position.Z)
             end
             local dir = flatVec.Unit
             local spd = math.clamp(tonumber(Config.BoatSpeed) or 240, 80, 380)
 
-            local targetWaterY = math.max(s.Position.Y + extraLiftY, 6.0)
-            local nextPos = Vector3.new(s.Position.X + dir.X * spd * dt, targetWaterY, s.Position.Z + dir.Z * spd * dt)
+            -- 保持在海面以上 28 格貼水低空飛行，直接越過所有海面石頭與沙洲
+            local cruiseY = math.max(28.0, s.Position.Y + extraLiftY)
+            local nextPos = Vector3.new(s.Position.X + dir.X * spd * dt, cruiseY, s.Position.Z + dir.Z * spd * dt)
             s.AssemblyLinearVelocity = Vector3.new(dir.X * spd, 0, dir.Z * spd)
             s.AssemblyAngularVelocity = Vector3.zero
             s.CFrame = CFrame.new(nextPos, nextPos + dir)
@@ -937,7 +965,7 @@ local function RunAutoSailAndSeaFarm()
 end
 
 --// ==========================================
---// 高相容 BillboardGui 雙引擎 ESP 透視
+--// 高相容 BillboardGui ESP 透視
 --// ==========================================
 local ESPContainer = Instance.new("ScreenGui")
 ESPContainer.Name = "KANLINNIA_ESP_LAYER"
@@ -1479,7 +1507,7 @@ Tabs.Sea:CreateSlider({
 })
 
 State.ToggleControls["AutoSailSea"] = Tabs.Sea:CreateToggle({
-    name = "全自動買船並駕船向外海巡航 (穿牆防卡建築)",
+    name = "全自動買船並駕船巡航 (貼水低空越過礁石不卡船)",
     default = false,
     flag = "AutoSailSea",
     callback = function(v)
@@ -1800,23 +1828,37 @@ State.ToggleControls["AutoSafeMode"] = Tabs.Misc:CreateToggle({
     name = "殘血保命升空回血 (Auto Safe Mode)",
     default = false,
     flag = "AutoSafeMode",
-    callback = function(v) Config.AutoSafeMode = v end
+    callback = function(v)
+        Config.AutoSafeMode = v
+        if not v then State.IsHealing = false end
+    end
 })
 
 Tabs.Misc:CreateSlider({
     name = "保命觸發血量百分比 (%)",
     min = 10,
     max = 60,
-    default = 28,
+    default = 30,
     flag = "SafeHealthPct",
     callback = function(v) Config.SafeHealthPct = v end
 })
 
 State.ToggleControls["WaterWalk"] = Tabs.Misc:CreateToggle({
-    name = "水上行走 (Water Walk)",
+    name = "水上行走 (Water Walk - 雙重防落水踏板)",
     default = false,
     flag = "WaterWalk",
-    callback = function(v) Config.WaterWalk = v end
+    callback = function(v)
+        Config.WaterWalk = v
+        if not v then
+            local pad = Workspace:FindFirstChild("KANLINNIA_WaterPad")
+            if pad then pad:Destroy() end
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                if obj:IsA("BasePart") and obj.Name == "WaterBase-Plane" then
+                    obj.CanCollide = false
+                end
+            end
+        end
+    end
 })
 
 State.ToggleControls["InfiniteJump"] = Tabs.Misc:CreateToggle({
@@ -1852,6 +1894,7 @@ local patrolIdx, lastQuestAcceptTick, lastPrepTick = 1, 0, 0
 task.spawn(function()
     while State.Running do
         local ok, err = pcall(function()
+            if CheckAndHandleSafeMode() then return end
             if Config.AutoSailSea or Config.AutoFarmSea then RunAutoSailAndSeaFarm() return end
 
             if Config.AutoRaid then
@@ -1971,7 +2014,7 @@ task.spawn(function()
                     return
                 end
                 if not f1 or not f2 then
-                    for _, obj in ipairs(Workspace:GetChildren()) do
+                    for _, obj in ipairs(Workspace:GetDescendants()) do
                         if (obj.Name == "Flower1" and not f1) or (obj.Name == "Flower2" and not f2) then
                             local p = GetModelPart(obj)
                             if p and p.Transparency < 1 then
@@ -2126,9 +2169,20 @@ task.spawn(function()
             end
 
             if Config.AutoMirageIsland then
+                local targetPart = nil
                 local lf = WorldOrigin:FindFirstChild("Locations")
-                local m = lf and (lf:FindFirstChild("Mirage Island") or lf:FindFirstChild("Prehistoric Island"))
-                if m then TweenTo(m.CFrame * CFrame.new(0, 140, 0)) end
+                if lf then
+                    targetPart = lf:FindFirstChild("Mirage Island") or lf:FindFirstChild("Prehistoric Island")
+                end
+                if not targetPart then
+                    for _, obj in ipairs(Workspace:GetDescendants()) do
+                        if obj.Name == "Mirage Island" or obj.Name == "Prehistoric Island" then
+                            targetPart = GetModelPart(obj)
+                            if targetPart then break end
+                        end
+                    end
+                end
+                if targetPart then TweenTo(targetPart.CFrame * CFrame.new(0, 140, 0)) end
                 return
             end
 
@@ -2144,13 +2198,15 @@ task.spawn(function()
             end
 
             if Config.AutoFindFruit then
-                for _, obj in ipairs(Workspace:GetChildren()) do
+                for _, obj in ipairs(Workspace:GetDescendants()) do
                     if (obj:IsA("Tool") or obj:IsA("Model")) and (obj.Name:find("Fruit") or obj:GetAttribute("OriginalName")) then
-                        local p = GetModelPart(obj)
-                        if p then
-                            TweenTo(p.CFrame)
-                            if GetDistance(p.CFrame) <= 22 then TouchPart(p) end
-                            return
+                        if not Players:GetPlayerFromCharacter(obj.Parent) and obj.Parent ~= LocalPlayer.Backpack then
+                            local p = GetModelPart(obj)
+                            if p then
+                                TweenTo(p.CFrame)
+                                if GetDistance(p.CFrame) <= 22 then TouchPart(p) end
+                                return
+                            end
                         end
                     end
                 end
@@ -2181,7 +2237,44 @@ task.spawn(function()
 end)
 
 --// ==========================================
---// ESP 透視與輔助迴圈
+--// 修復 3：雙重防落水水上行走迴圈
+--// ==========================================
+table.insert(State.Connections, RunService.Heartbeat:Connect(function()
+    if not Config.WaterWalk or not State.Running then return end
+    local hrp = GetHRP()
+    if not hrp then return end
+
+    local pad = Workspace:FindFirstChild("KANLINNIA_WaterPad")
+    if not pad then
+        pad = Instance.new("Part")
+        pad.Name = "KANLINNIA_WaterPad"
+        pad.Size = Vector3.new(26, 1.5, 26)
+        pad.Anchored = true
+        pad.CanCollide = true
+        pad.Transparency = 1
+        pad.Parent = Workspace
+    end
+
+    -- 取得海面高度（預設 Y = 0，若偵測到 WaterBase-Plane 則對齊其表面高度）
+    local waterY = 0
+    local mapFolder = Workspace:FindFirstChild("Map")
+    local wp = mapFolder and mapFolder:FindFirstChild("WaterBase-Plane")
+    if wp and wp:IsA("BasePart") then
+        wp.CanCollide = true
+        waterY = wp.Position.Y + (wp.Size.Y * 0.5)
+    end
+
+    if hrp.Position.Y >= waterY - 2 then
+        pad.CFrame = CFrame.new(hrp.Position.X, waterY - 0.75, hrp.Position.Z)
+    else
+        -- 若已在水下則把角色托回水面
+        hrp.CFrame = CFrame.new(hrp.Position.X, waterY + 3.5, hrp.Position.Z)
+        pad.CFrame = CFrame.new(hrp.Position.X, waterY - 0.75, hrp.Position.Z)
+    end
+end))
+
+--// ==========================================
+--// 修復 5 & 6：ESP 透視、全自動釣魚與輔助迴圈
 --// ==========================================
 local lastFishCastTick, lastBaitBuyTick, lastBobberY, lastKenTick, lastRaceTTick, lastV4YTick = 0, 0, nil, 0, 0, 0
 
@@ -2265,6 +2358,8 @@ task.spawn(function()
                     PressKey(Enum.KeyCode.Y, 0x59)
                 end
             end
+
+            --// 全自動釣魚多訊號兼容觸發
             if Config.AutoFishing then
                 if Config.AutoBuyBait and (tick() - lastBaitBuyTick >= 15.0) then
                     lastBaitBuyTick = tick()
@@ -2279,16 +2374,23 @@ task.spawn(function()
                     end
                 end
                 if tool and tool.Name:lower():find("rod") then
-                    local bobber = tool:FindFirstChild("Bobber", true) or Workspace:FindFirstChild(LocalPlayer.Name .. "_Bobber")
+                    local bobber = tool:FindFirstChild("Bobber", true) or Workspace:FindFirstChild(LocalPlayer.Name .. "_Bobber") or Workspace:FindFirstChild("Bobber")
                     if not bobber then
                         lastBobberY = nil
-                        if tick() - lastFishCastTick >= 2.0 then lastFishCastTick = tick() tool:Activate() end
+                        if tick() - lastFishCastTick >= 2.2 then
+                            lastFishCastTick = tick()
+                            pcall(function() tool:Activate() end)
+                            SafeInvoke("Fishing", "Cast")
+                        end
                     else
                         local bPart = GetModelPart(bobber)
                         if bPart then
                             local curY = bPart.Position.Y
-                            if (lastBobberY and (lastBobberY - curY) > 0.65) or (tick() - lastFishCastTick >= 12.0) then
-                                lastFishCastTick = tick() lastBobberY = nil tool:Activate()
+                            if (lastBobberY and (lastBobberY - curY) > 0.55) or (tick() - lastFishCastTick >= 12.0) then
+                                lastFishCastTick = tick()
+                                lastBobberY = nil
+                                pcall(function() tool:Activate() end)
+                                SafeInvoke("Fishing", "Reel")
                             else
                                 lastBobberY = curY
                             end
@@ -2297,7 +2399,7 @@ task.spawn(function()
                 end
             end
         end)
-        task.wait(0.35)
+        task.wait(0.25)
     end
 end)
 
@@ -2305,13 +2407,6 @@ table.insert(State.Connections, UserInputService.JumpRequest:Connect(function()
     if Config.InfiniteJump and LocalPlayer.Character then
         local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
         if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-    end
-end))
-
-table.insert(State.Connections, RunService.Stepped:Connect(function()
-    if Config.WaterWalk then
-        local water = Workspace:FindFirstChild("Map") and Workspace.Map:FindFirstChild("WaterBase-Plane")
-        if water and water:IsA("BasePart") then water.CanCollide = true end
     end
 end))
 
@@ -2330,11 +2425,15 @@ end))
 
 _G.KANLINNIA_CLEANUP = function()
     State.Running = false
+    State.IsHealing = false
     StopBoatNavigation()
     StopTween()
+    if Workspace:FindFirstChild("KANLINNIA_WaterPad") then
+        pcall(function() Workspace.KANLINNIA_WaterPad:Destroy() end)
+    end
     for _, conn in ipairs(State.Connections) do pcall(function() conn:Disconnect() end) end
     if ESPContainer then pcall(function() ESPContainer:Destroy() end) end
     pcall(function() Rayfield:Destroy() end)
 end
 
-Notify(SCRIPT_TITLE, "V3.11 已修復穿牆防卡船與左側懸浮膠囊按鈕！", 4)
+Notify(SCRIPT_TITLE, "V3.20 已完成縮小膠囊防置頂、貼水防卡石、水上踏板與回血重構！", 4.5)
