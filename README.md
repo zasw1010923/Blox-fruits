@@ -5,7 +5,7 @@ if _G.KANLINNIA_CLEANUP then
     task.wait(0.15)
 end
 
-local SCRIPT_VERSION = "V3.20"
+local SCRIPT_VERSION = "V3.21"
 local SCRIPT_TITLE = "KANLINNIA hubX 喜蝦 " .. SCRIPT_VERSION
 
 local Players = game:GetService("Players")
@@ -204,12 +204,12 @@ local Window = Rayfield:CreateWindow({
     configuration = {
         enabled = true,
         folderName = "KANLINNIA_HubX",
-        fileName = "Config_V320"
+        fileName = "Config_V321"
     }
 })
 
 --// ==========================================
---// 修復 1：強制攔截並重定位 Rayfield 縮小膠囊（徹底移除頂部阻擋）
+--// 修復 1：將圖 1 縮小膠囊文字改成圖 2「KANLINNIA hubX 喜蝦」並移至左側中段
 --// ==========================================
 task.spawn(function()
     local guiParent = CoreGui
@@ -249,18 +249,23 @@ task.spawn(function()
             if gui:IsA("ScreenGui") and gui.Name:find("Rayfield") then
                 for _, child in ipairs(gui:GetDescendants()) do
                     if child:IsA("TextLabel") then
-                        if child.Text == "Rayfield" then
+                        local low = child.Text:lower()
+                        if low:find("rayfield") then
                             child.Text = "KANLINNIA hubX 喜蝦"
-                        elseif child.Text == "Tap to show" then
+                            child.TextTruncate = Enum.TextTruncate.None
+                        elseif low:find("tap to show") then
                             child.Text = "點擊展開介面"
                         end
                     end
-                    -- 偵測 Rayfield 縮小後的膠囊外框（寬度 90~340、高度 24~75，且位於頂部 Y < 110）
+                    -- 鎖定縮小膠囊位置至畫面左側中段，並確保寬度容納完整標題
                     if child:IsA("Frame") and child.Visible then
                         local sz = child.AbsoluteSize
-                        if sz.X >= 90 and sz.X <= 340 and sz.Y >= 24 and sz.Y <= 75 then
+                        if sz.X >= 90 and sz.X <= 360 and sz.Y >= 24 and sz.Y <= 75 then
                             if child.Parent == gui or (child.Parent and child.Parent:IsA("ScreenGui")) then
                                 BindPillDrag(child)
+                                if child.Size.X.Scale == 0 and child.Size.X.Offset > 0 and child.Size.X.Offset < 235 then
+                                    child.Size = UDim2.new(0, 235, child.Size.Y.Scale, child.Size.Y.Offset)
+                                end
                                 if not isDraggingPill and child.AbsolutePosition.Y < 110 then
                                     child.AnchorPoint = Vector2.new(0, 0.5)
                                     child.Position = pillCustomPos
@@ -404,6 +409,19 @@ local function StopBoatNavigation()
         pcall(function() boatSteerConnection:Disconnect() end)
         boatSteerConnection = nil
     end
+    local folder = Workspace:FindFirstChild("Boats")
+    if folder then
+        for _, boat in ipairs(folder:GetChildren()) do
+            local owner = boat:FindFirstChild("Owner")
+            if owner and (tostring(owner.Value) == LocalPlayer.Name or tostring(owner.Value) == tostring(LocalPlayer.UserId)) then
+                local seat = boat:FindFirstChildWhichIsA("VehicleSeat", true)
+                if seat then
+                    seat.AssemblyLinearVelocity = Vector3.zero
+                    seat.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+        end
+    end
 end
 
 local function StopTween()
@@ -543,7 +561,7 @@ local function TweenTo(targetCFrame, customSpeed)
     local dist = (hrp.Position - targetPos).Magnitude
     SetAntiGravity(true)
 
-    if dist <= 18 then
+    if dist <= 14 then
         if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) State.ActiveTween = nil end
         hrp.CFrame = targetCFrame
         hrp.AssemblyLinearVelocity = Vector3.zero
@@ -674,7 +692,6 @@ local function BringMobs(anchorEnemy, anchorCFrame)
     end
 end
 
---// 修復 4：獨立回血鎖定檢查（血量低於門檻時鎖定在 260 格高空直到回滿 75%）
 local function CheckAndHandleSafeMode()
     if not Config.AutoSafeMode then
         State.IsHealing = false
@@ -693,6 +710,7 @@ local function CheckAndHandleSafeMode()
     end
 
     if State.IsHealing then
+        StopBoatNavigation()
         StopTween()
         SetAntiGravity(true)
         SetStatus(string.format("殘血高空回血中 (%.0f%% / 75%%)", hpPct))
@@ -792,7 +810,7 @@ local function PerformCombatAttack(targetEnemy, overrideWeaponType, customYOffse
 end
 
 --// ==========================================
---// 修復 2：貼水低空巡航駕船系統（越過所有海面石頭）
+--// 修復 2：防空船開走 + 貼水低空巡航駕船系統
 --// ==========================================
 local function FindAnySeaEventTarget()
     for _, enemy in ipairs(EnemiesFolder:GetChildren()) do
@@ -887,22 +905,35 @@ local function RunAutoSailAndSeaFarm()
     local seat = myBoat:FindFirstChildWhichIsA("VehicleSeat", true)
     if not seat then return end
 
-    if hum.SeatPart ~= seat then
+    -- 確保船隻在等待登船時完全靜止，絕不空船開走
+    if hum.SeatPart ~= seat or (hrp.Position - seat.Position).Magnitude > 6.5 then
         StopBoatNavigation()
-        SetStatus("飛向船隻並坐上駕駛座")
-        if GetDistance(seat.CFrame) > 14 then
-            TweenTo(seat.CFrame * CFrame.new(0, 5, 0))
+        seat.AssemblyLinearVelocity = Vector3.zero
+        seat.AssemblyAngularVelocity = Vector3.zero
+        SetStatus("飛向船隻並確認坐穩駕駛座")
+        local distToSeat = (hrp.Position - seat.Position).Magnitude
+        if distToSeat > 8 then
+            TweenTo(seat.CFrame * CFrame.new(0, 3, 0))
         else
             StopTween()
-            hrp.CFrame = seat.CFrame * CFrame.new(0, 1.8, 0)
+            SetAntiGravity(false)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.CFrame = seat.CFrame * CFrame.new(0, 1.2, 0)
             pcall(function() seat:Sit(hum) end)
+            if type(firetouchinterest) == "function" then
+                pcall(function()
+                    firetouchinterest(hrp, seat, 0)
+                    firetouchinterest(hrp, seat, 1)
+                end)
+            end
         end
         return
     end
 
+    -- 確認已真正坐穩在駕駛座後才啟動推進
     StopTween()
     SetAntiGravity(false)
-    SetStatus("貼水低空駕船巡航（越過礁石不卡船）")
+    SetStatus("已坐穩駕駛座，貼水低空巡航中")
 
     if not boatSteerConnection then
         lastStuckCheckTick = tick()
@@ -917,7 +948,14 @@ local function RunAutoSailAndSeaFarm()
             local s = b and b:FindFirstChildWhichIsA("VehicleSeat", true)
             local c = LocalPlayer.Character
             local h = c and c:FindFirstChildOfClass("Humanoid")
-            if not b or not s or not h or h.SeatPart ~= s then
+            local pHrp = c and c:FindFirstChild("HumanoidRootPart")
+
+            -- 雙重鎖定：一旦離座或距離駕駛座超過 6.5 格，立刻煞停並終止推進
+            if not b or not s or not h or not pHrp or h.SeatPart ~= s or (pHrp.Position - s.Position).Magnitude > 6.5 then
+                if s then
+                    s.AssemblyLinearVelocity = Vector3.zero
+                    s.AssemblyAngularVelocity = Vector3.zero
+                end
                 StopBoatNavigation()
                 return
             end
@@ -934,7 +972,6 @@ local function RunAutoSailAndSeaFarm()
                 end
             end
 
-            -- 遇到高聳地形卡住時自動抬升 45 格越過
             local now = tick()
             local extraLiftY = 0
             if now - lastStuckCheckTick >= 1.2 then
@@ -954,7 +991,6 @@ local function RunAutoSailAndSeaFarm()
             local dir = flatVec.Unit
             local spd = math.clamp(tonumber(Config.BoatSpeed) or 240, 80, 380)
 
-            -- 保持在海面以上 28 格貼水低空飛行，直接越過所有海面石頭與沙洲
             local cruiseY = math.max(28.0, s.Position.Y + extraLiftY)
             local nextPos = Vector3.new(s.Position.X + dir.X * spd * dt, cruiseY, s.Position.Z + dir.Z * spd * dt)
             s.AssemblyLinearVelocity = Vector3.new(dir.X * spd, 0, dir.Z * spd)
@@ -1507,7 +1543,7 @@ Tabs.Sea:CreateSlider({
 })
 
 State.ToggleControls["AutoSailSea"] = Tabs.Sea:CreateToggle({
-    name = "全自動買船並駕船巡航 (貼水低空越過礁石不卡船)",
+    name = "全自動買船並駕船巡航 (確認坐穩才開船不丟下人)",
     default = false,
     flag = "AutoSailSea",
     callback = function(v)
@@ -2237,7 +2273,7 @@ task.spawn(function()
 end)
 
 --// ==========================================
---// 修復 3：雙重防落水水上行走迴圈
+--// 雙重防落水水上行走迴圈
 --// ==========================================
 table.insert(State.Connections, RunService.Heartbeat:Connect(function()
     if not Config.WaterWalk or not State.Running then return end
@@ -2255,7 +2291,6 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
         pad.Parent = Workspace
     end
 
-    -- 取得海面高度（預設 Y = 0，若偵測到 WaterBase-Plane 則對齊其表面高度）
     local waterY = 0
     local mapFolder = Workspace:FindFirstChild("Map")
     local wp = mapFolder and mapFolder:FindFirstChild("WaterBase-Plane")
@@ -2267,14 +2302,13 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
     if hrp.Position.Y >= waterY - 2 then
         pad.CFrame = CFrame.new(hrp.Position.X, waterY - 0.75, hrp.Position.Z)
     else
-        -- 若已在水下則把角色托回水面
         hrp.CFrame = CFrame.new(hrp.Position.X, waterY + 3.5, hrp.Position.Z)
         pad.CFrame = CFrame.new(hrp.Position.X, waterY - 0.75, hrp.Position.Z)
     end
 end))
 
 --// ==========================================
---// 修復 5 & 6：ESP 透視、全自動釣魚與輔助迴圈
+--// ESP 透視、全自動釣魚與輔助迴圈
 --// ==========================================
 local lastFishCastTick, lastBaitBuyTick, lastBobberY, lastKenTick, lastRaceTTick, lastV4YTick = 0, 0, nil, 0, 0, 0
 
@@ -2359,7 +2393,6 @@ task.spawn(function()
                 end
             end
 
-            --// 全自動釣魚多訊號兼容觸發
             if Config.AutoFishing then
                 if Config.AutoBuyBait and (tick() - lastBaitBuyTick >= 15.0) then
                     lastBaitBuyTick = tick()
@@ -2436,4 +2469,4 @@ _G.KANLINNIA_CLEANUP = function()
     pcall(function() Rayfield:Destroy() end)
 end
 
-Notify(SCRIPT_TITLE, "V3.20 已完成縮小膠囊防置頂、貼水防卡石、水上踏板與回血重構！", 4.5)
+Notify(SCRIPT_TITLE, "V3.21 已更新縮小膠囊文字為 KANLINNIA hubX 喜蝦，並鎖定坐穩駕駛座才開船！", 4.5)
