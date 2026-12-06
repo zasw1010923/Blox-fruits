@@ -5,7 +5,7 @@ if _G.KANLINNIA_CLEANUP then
     task.wait(0.15)
 end
 
-local SCRIPT_VERSION = "V3.10"
+local SCRIPT_VERSION = "V3.11"
 local SCRIPT_TITLE = "KANLINNIA hubX 喜蝦 " .. SCRIPT_VERSION
 
 local Players = game:GetService("Players")
@@ -25,7 +25,7 @@ local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 --// 清理舊版殘留介面
 for _, root in ipairs({ CoreGui, PlayerGui }) do
     for _, g in ipairs(root:GetChildren()) do
-        if g:IsA("ScreenGui") and (g.Name:find("KANLINNIA_LG") or g.Name:find("Rayfield")) then
+        if g:IsA("ScreenGui") and (g.Name:find("KANLINNIA") or g.Name:find("Rayfield")) then
             pcall(function() g:Destroy() end)
         end
     end
@@ -33,7 +33,7 @@ end
 pcall(function()
     if type(gethui) == "function" then
         for _, g in ipairs(gethui():GetChildren()) do
-            if g:IsA("ScreenGui") and (g.Name:find("KANLINNIA_LG") or g.Name:find("Rayfield")) then
+            if g:IsA("ScreenGui") and (g.Name:find("KANLINNIA") or g.Name:find("Rayfield")) then
                 pcall(function() g:Destroy() end)
             end
         end
@@ -140,12 +140,9 @@ local Config = {
 
     AutoFarmBones = false,
     AutoCakePrince = false,
-    AutoDoughKingPrep = false,
-    AutoPhoenixPrep = false,
     AutoEliteHunter = false,
     AutoPiratesSea = false,
     AutoFactory = false,
-    AutoBartilo = false,
     AutoDragonDojo = false,
     AutoRainbowHaki = false,
 
@@ -164,8 +161,6 @@ local Config = {
 
     AutoRaceV2 = false,
     AutoRaceV3 = false,
-    SelectedRaceDoor = "自動偵測當前種族 (Auto)",
-    AutoRaceV4Trial = false,
     AutoRaceV4Awaken = false,
 
     SelectedIsland = "",
@@ -206,19 +201,55 @@ local Window = Rayfield:CreateWindow({
     configuration = {
         enabled = true,
         folderName = "KANLINNIA_HubX",
-        fileName = "Config_V310"
+        fileName = "Config_V311"
     }
 })
 
---// 自動將官方縮小膠囊改名為 KANLINNIA hubX 喜蝦
+--// 修復：將縮小膠囊按鈕從頂部移至左側中段，並允許自由拖曳
 task.spawn(function()
     local guiParent = CoreGui
     pcall(function() if type(gethui) == "function" then guiParent = gethui() end end)
 
+    local function EnableFreeDrag(pillObj)
+        if not pillObj or pillObj:GetAttribute("KANLINNIA_Draggable") then return end
+        pillObj:SetAttribute("KANLINNIA_Draggable", true)
+        local dragging, dragStart, startPos = false, nil, nil
+        pillObj.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                dragStart = input.Position
+                startPos = pillObj.Position
+            end
+        end)
+        UserInputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStart
+                pillObj.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end
+        end)
+        UserInputService.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = false
+            end
+        end)
+    end
+
     local function PatchPill(desc)
         if desc:IsA("TextLabel") then
-            if desc.Text == "Rayfield" then
+            if desc.Text == "Rayfield" or desc.Text == "KANLINNIA hubX 喜蝦" then
                 desc.Text = "KANLINNIA hubX 喜蝦"
+                local container = desc.Parent
+                if container and container:IsA("GuiObject") then
+                    if container.Parent and container.Parent:IsA("GuiObject") and container.Parent.AbsoluteSize.Y < 90 then
+                        container = container.Parent
+                    end
+                    if not container:GetAttribute("KANLINNIA_Repositioned") then
+                        container:SetAttribute("KANLINNIA_Repositioned", true)
+                        container.AnchorPoint = Vector2.new(0, 0.5)
+                        container.Position = UDim2.new(0, 14, 0.5, 0)
+                    end
+                    EnableFreeDrag(container)
+                end
             elseif desc.Text == "Tap to show" then
                 desc.Text = "點擊展開介面"
             end
@@ -733,7 +764,7 @@ local function PerformCombatAttack(targetEnemy, overrideWeaponType, customYOffse
 end
 
 --// ==========================================
---// 雙軌推進自動駕船出海系統
+--// 穿牆＋防卡建築雙軌推進駕船系統
 --// ==========================================
 local function FindAnySeaEventTarget()
     for _, enemy in ipairs(EnemiesFolder:GetChildren()) do
@@ -785,6 +816,9 @@ local function GetNearestBoatDealerCFrame()
 end
 
 local lastBoatActionTick = 0
+local lastStuckCheckTick = 0
+local lastStuckCheckPos = nil
+
 local function RunAutoSailAndSeaFarm()
     local seaTarget, yOff = FindAnySeaEventTarget()
     if seaTarget then
@@ -840,9 +874,12 @@ local function RunAutoSailAndSeaFarm()
 
     StopTween()
     SetAntiGravity(false)
-    SetStatus("全速駕船向外海巡航中 (" .. tostring(Config.BoatSpeed) .. ")")
+    SetStatus("全速穿牆駕船向外海巡航 (" .. tostring(Config.BoatSpeed) .. ")")
 
     if not boatSteerConnection then
+        lastStuckCheckTick = tick()
+        lastStuckCheckPos = seat.Position
+
         boatSteerConnection = RunService.Heartbeat:Connect(function(dt)
             if not Config.AutoSailSea or not State.Running then
                 StopBoatNavigation()
@@ -857,8 +894,28 @@ local function RunAutoSailAndSeaFarm()
                 return
             end
 
+            -- 解除船隻與玩家碰撞，避免穿過碼頭或島嶼時卡在建築物裡
             for _, part in ipairs(b:GetDescendants()) do
-                if part:IsA("BasePart") then part.Anchored = false end
+                if part:IsA("BasePart") then
+                    part.Anchored = false
+                    part.CanCollide = false
+                end
+            end
+            for _, part in ipairs(c:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = false
+                end
+            end
+
+            -- 卡船自動抬升脫困偵測
+            local now = tick()
+            local extraLiftY = 0
+            if now - lastStuckCheckTick >= 1.4 then
+                if lastStuckCheckPos and (s.Position - lastStuckCheckPos).Magnitude < 4.5 then
+                    extraLiftY = 35
+                end
+                lastStuckCheckTick = now
+                lastStuckCheckPos = s.Position
             end
 
             local deepGoal = Sea3 and Vector3.new(-38000, s.Position.Y, 26000) or (Sea2 and Vector3.new(-19500, s.Position.Y, 19500) or Vector3.new(26000, s.Position.Y, 26000))
@@ -870,7 +927,7 @@ local function RunAutoSailAndSeaFarm()
             local dir = flatVec.Unit
             local spd = math.clamp(tonumber(Config.BoatSpeed) or 240, 80, 380)
 
-            local targetWaterY = math.max(s.Position.Y, 4.5)
+            local targetWaterY = math.max(s.Position.Y + extraLiftY, 6.0)
             local nextPos = Vector3.new(s.Position.X + dir.X * spd * dt, targetWaterY, s.Position.Z + dir.Z * spd * dt)
             s.AssemblyLinearVelocity = Vector3.new(dir.X * spd, 0, dir.Z * spd)
             s.AssemblyAngularVelocity = Vector3.zero
@@ -880,7 +937,7 @@ local function RunAutoSailAndSeaFarm()
 end
 
 --// ==========================================
---// 高相容 BillboardGui + Highlight 雙引擎 ESP 透視
+--// 高相容 BillboardGui 雙引擎 ESP 透視
 --// ==========================================
 local ESPContainer = Instance.new("ScreenGui")
 ESPContainer.Name = "KANLINNIA_ESP_LAYER"
@@ -1422,7 +1479,7 @@ Tabs.Sea:CreateSlider({
 })
 
 State.ToggleControls["AutoSailSea"] = Tabs.Sea:CreateToggle({
-    name = "全自動買船並駕船向外海巡航 (雙軌推進不卡船)",
+    name = "全自動買船並駕船向外海巡航 (穿牆防卡建築)",
     default = false,
     flag = "AutoSailSea",
     callback = function(v)
@@ -2280,4 +2337,4 @@ _G.KANLINNIA_CLEANUP = function()
     pcall(function() Rayfield:Destroy() end)
 end
 
-Notify(SCRIPT_NAME, "V3.10 已改回 Rayfield Gen2 並完成全部功能修復！", 4)
+Notify(SCRIPT_TITLE, "V3.11 已修復穿牆防卡船與左側懸浮膠囊按鈕！", 4)
