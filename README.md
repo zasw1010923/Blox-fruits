@@ -5,7 +5,7 @@ if _G.KANLINNIA_CLEANUP then
     task.wait(0.15)
 end
 
-local SCRIPT_VERSION = "V3.21"
+local SCRIPT_VERSION = "V3.22"
 local SCRIPT_TITLE = "KANLINNIA hubX 喜蝦 " .. SCRIPT_VERSION
 
 local Players = game:GetService("Players")
@@ -192,7 +192,7 @@ local State = {
     GCCombatController = nil,
     GCSendHits = nil,
     QuestTryCount = 0,
-    LastQuestNpcName = "",
+    LastQuestKey = "",
     ToggleControls = {},
     LearnedNPCs = {}
 }
@@ -204,12 +204,12 @@ local Window = Rayfield:CreateWindow({
     configuration = {
         enabled = true,
         folderName = "KANLINNIA_HubX",
-        fileName = "Config_V321"
+        fileName = "Config_V322"
     }
 })
 
 --// ==========================================
---// 修復 1：將圖 1 縮小膠囊文字改成圖 2「KANLINNIA hubX 喜蝦」並移至左側中段
+--// 縮小膠囊文字與位置鎖定
 --// ==========================================
 task.spawn(function()
     local guiParent = CoreGui
@@ -257,7 +257,6 @@ task.spawn(function()
                             child.Text = "點擊展開介面"
                         end
                     end
-                    -- 鎖定縮小膠囊位置至畫面左側中段，並確保寬度容納完整標題
                     if child:IsA("Frame") and child.Visible then
                         local sz = child.AbsoluteSize
                         if sz.X >= 90 and sz.X <= 360 and sz.Y >= 24 and sz.Y <= 75 then
@@ -810,7 +809,7 @@ local function PerformCombatAttack(targetEnemy, overrideWeaponType, customYOffse
 end
 
 --// ==========================================
---// 修復 2：防空船開走 + 貼水低空巡航駕船系統
+--// 防空船開走 + 貼水低空巡航駕船系統
 --// ==========================================
 local function FindAnySeaEventTarget()
     for _, enemy in ipairs(EnemiesFolder:GetChildren()) do
@@ -905,7 +904,6 @@ local function RunAutoSailAndSeaFarm()
     local seat = myBoat:FindFirstChildWhichIsA("VehicleSeat", true)
     if not seat then return end
 
-    -- 確保船隻在等待登船時完全靜止，絕不空船開走
     if hum.SeatPart ~= seat or (hrp.Position - seat.Position).Magnitude > 6.5 then
         StopBoatNavigation()
         seat.AssemblyLinearVelocity = Vector3.zero
@@ -930,7 +928,6 @@ local function RunAutoSailAndSeaFarm()
         return
     end
 
-    -- 確認已真正坐穩在駕駛座後才啟動推進
     StopTween()
     SetAntiGravity(false)
     SetStatus("已坐穩駕駛座，貼水低空巡航中")
@@ -950,7 +947,6 @@ local function RunAutoSailAndSeaFarm()
             local h = c and c:FindFirstChildOfClass("Humanoid")
             local pHrp = c and c:FindFirstChild("HumanoidRootPart")
 
-            -- 雙重鎖定：一旦離座或距離駕駛座超過 6.5 格，立刻煞停並終止推進
             if not b or not s or not h or not pHrp or h.SeatPart ~= s or (pHrp.Position - s.Position).Magnitude > 6.5 then
                 if s then
                     s.AssemblyLinearVelocity = Vector3.zero
@@ -1066,7 +1062,7 @@ local function PruneStaleESP(validKeys)
 end
 
 --// ==========================================
---// 任務與島嶼資料表
+--// 任務與島嶼資料表（含九頭蛇島防 NPC 拉扯修復）
 --// ==========================================
 local function GetActiveQuestText()
     local mainGui = PlayerGui:FindFirstChild("Main")
@@ -1104,14 +1100,19 @@ local function FindEnemyByNames(nameList, maxRange)
     return best
 end
 
-local function GetSpawnPoints(mobName, fallbackCFrame)
+local function GetSpawnPoints(mobNameList, fallbackCFrame)
     local list = {}
     local spawnsFolder = WorldOrigin:FindFirstChild("EnemySpawns")
     if spawnsFolder then
         for _, sp in ipairs(spawnsFolder:GetChildren()) do
-            local clean = sp.Name:match("^(.-)%s*%[") or sp.Name
-            if (clean == mobName or sp.Name:find(mobName, 1, true)) and sp:IsA("BasePart") then
-                table.insert(list, sp.CFrame)
+            if sp:IsA("BasePart") then
+                local clean = sp.Name:match("^(.-)%s*%[") or sp.Name
+                for _, mName in ipairs(mobNameList) do
+                    if clean == mName or sp.Name:find(mName, 1, true) then
+                        table.insert(list, sp.CFrame)
+                        break
+                    end
+                end
             end
         end
     end
@@ -1170,10 +1171,35 @@ local QuestDatabase = {
     { min = 1450, max = 1499, quest = "ForgottenQuest", idx = 2, mob = "Water Fighter", npc = CFrame.new(-3054.44, 235.54, -10142.81), spawn = CFrame.new(-3352, 285, -10534) },
     { min = 1500, max = 1524, quest = "PiratePortQuest", idx = 1, mob = "Pirate Millionaire", npc = CFrame.new(-290.07, 42.90, 5581.58), spawn = CFrame.new(-245, 47, 5584) },
     { min = 1525, max = 1574, quest = "PiratePortQuest", idx = 2, mob = "Pistol Billionaire", npc = CFrame.new(-290.07, 42.90, 5581.58), spawn = CFrame.new(-187, 86, 6013) },
-    { min = 1575, max = 1599, quest = "DragonCrewQuest", idx = 1, mob = "Dragon Crew Warrior", npc = CFrame.new(6735.11, 126.99, -711.09), spawn = CFrame.new(6709, 52, -1139) },
-    { min = 1600, max = 1624, quest = "DragonCrewQuest", idx = 2, mob = "Dragon Crew Archer", npc = CFrame.new(6735.11, 126.99, -711.09), spawn = CFrame.new(6668, 481, 329) },
-    { min = 1625, max = 1649, quest = "VenomCrewQuest", idx = 1, mob = "Female Islander", npc = CFrame.new(5446.87, 601.62, 749.45), spawn = CFrame.new(4685, 735, 815) },
-    { min = 1650, max = 1699, quest = "VenomCrewQuest", idx = 2, mob = "Giant Islander", npc = CFrame.new(5446.87, 601.62, 749.45), spawn = CFrame.new(4729, 590, -36) },
+    -- 九頭蛇島區間（同時涵蓋舊版 DragonCrew/VenomCrew 與新版 Hydra Enforcer / Venomous Assailant，避免跨 NPC 拉扯）
+    {
+        min = 1575, max = 1599, quest = "DragonCrewQuest", idx = 1,
+        mob = "Dragon Crew Warrior",
+        mobs = { "Dragon Crew Warrior", "Hydra Enforcer" },
+        npc = CFrame.new(6735.11, 126.99, -711.09),
+        spawn = CFrame.new(6709, 52, -1139)
+    },
+    {
+        min = 1600, max = 1624, quest = "DragonCrewQuest", idx = 2,
+        mob = "Dragon Crew Archer",
+        mobs = { "Dragon Crew Archer", "Venomous Assailant" },
+        npc = CFrame.new(6735.11, 126.99, -711.09),
+        spawn = CFrame.new(6668, 481, 329)
+    },
+    {
+        min = 1625, max = 1649, quest = "VenomCrewQuest", idx = 1,
+        mob = "Female Islander",
+        mobs = { "Female Islander", "Hydra Enforcer", "Dragon Crew Warrior" },
+        npc = CFrame.new(5446.87, 601.62, 749.45),
+        spawn = CFrame.new(4685, 735, 815)
+    },
+    {
+        min = 1650, max = 1699, quest = "VenomCrewQuest", idx = 2,
+        mob = "Giant Islander",
+        mobs = { "Giant Islander", "Venomous Assailant", "Dragon Crew Archer" },
+        npc = CFrame.new(5446.87, 601.62, 749.45),
+        spawn = CFrame.new(4729, 590, -36)
+    },
     { min = 1700, max = 1724, quest = "MarineTreeIsland", idx = 1, mob = "Marine Commodore", npc = CFrame.new(2180.54, 27.81, -6741.54), spawn = CFrame.new(2286, 73, -7159) },
     { min = 1725, max = 1774, quest = "MarineTreeIsland", idx = 2, mob = "Marine Rear Admiral", npc = CFrame.new(2180.54, 27.81, -6741.54), spawn = CFrame.new(3656, 160, -7001) },
     { min = 1775, max = 1799, quest = "DeepForestIsland3", idx = 1, mob = "Fishman Raider", npc = CFrame.new(-10581.65, 330.87, -8761.18), spawn = CFrame.new(-10407, 331, -8368) },
@@ -1213,7 +1239,7 @@ local function GetCurrentQuestData()
     local lvObj = data and data:FindFirstChild("Level")
     local lv = lvObj and lvObj.Value or 1
     if lv >= 1 and lv <= 9 and tostring(LocalPlayer.Team) == "Marines" then
-        return { quest = "MarineQuest", idx = 1, mob = "Trainee", npc = CFrame.new(-2709.67, 24.52, 2104.24), spawn = CFrame.new(-2709, 24, 2104) }
+        return { quest = "MarineQuest", idx = 1, mob = "Trainee", mobs = { "Trainee" }, npc = CFrame.new(-2709.67, 24.52, 2104.24), spawn = CFrame.new(-2709, 24, 2104) }
     end
     local selected = QuestDatabase[1]
     for _, entry in ipairs(QuestDatabase) do
@@ -1296,6 +1322,7 @@ State.ToggleControls["AutoFarmLevel"] = Tabs.Main:CreateToggle({
     callback = function(v)
         Config.AutoFarmLevel = v
         State.QuestTryCount = 0
+        State.LastQuestKey = ""
         if not v then StopTween() end
     end
 })
@@ -2084,13 +2111,26 @@ task.spawn(function()
 
             if Config.AutoFarmLevel then
                 local q = GetCurrentQuestData()
+                local mobList = q.mobs or { q.mob }
+                local qKey = q.quest .. "_" .. tostring(q.idx)
                 SetStatus("自動農等：" .. q.mob)
-                if State.LastQuestNpcName ~= q.quest then
-                    State.LastQuestNpcName = q.quest
+
+                if State.LastQuestKey ~= qKey then
+                    State.LastQuestKey = qKey
                     State.QuestTryCount = 0
                 end
+
                 local activeText = GetActiveQuestText()
-                local valid = activeText and string.find(activeText, q.mob, 1, true) ~= nil
+                local valid = false
+                if activeText then
+                    for _, mName in ipairs(mobList) do
+                        if string.find(activeText, mName, 1, true) then
+                            valid = true
+                            break
+                        end
+                    end
+                end
+
                 if valid then
                     State.QuestTryCount = 0
                 elseif State.QuestTryCount < 3 then
@@ -2098,17 +2138,21 @@ task.spawn(function()
                     if GetDistance(q.npc) > 14 then
                         TweenTo(q.npc * CFrame.new(0, 3, 0))
                     else
+                        StopTween()
                         SetAntiGravity(true)
                         if tick() - lastQuestAcceptTick >= 1.2 then
                             lastQuestAcceptTick = tick()
                             State.QuestTryCount += 1
+                            InteractNearby(35)
+                            ClickDialogueOptionIfVisible()
                             SafeInvoke("StartQuest", q.quest, q.idx)
                         end
                     end
                     return
                 end
 
-                local target = FindEnemyByNames({ q.mob })
+                -- 尋找目標怪物（支援九頭蛇島等多名稱相容，不再因單一名字對不上而空跑）
+                local target = FindEnemyByNames(mobList)
                 if target then
                     if Config.AutoFarmMastery then
                         local hum = target:FindFirstChildOfClass("Humanoid")
@@ -2119,14 +2163,16 @@ task.spawn(function()
                     end
                     PerformCombatAttack(target)
                 else
-                    local spawns = GetSpawnPoints(q.mob, q.spawn)
+                    local spawns = GetSpawnPoints(mobList, q.spawn)
                     if #spawns > 0 then
                         if patrolIdx > #spawns then patrolIdx = 1 end
                         local nextPt = spawns[patrolIdx] * CFrame.new(0, 12, 0)
                         TweenTo(nextPt)
                         if GetDistance(nextPt) < 30 then
                             patrolIdx += 1
-                            if patrolIdx > #spawns then State.QuestTryCount = 0 end
+                            if patrolIdx > #spawns then
+                                patrolIdx = 1
+                            end
                         end
                     end
                 end
@@ -2469,4 +2515,4 @@ _G.KANLINNIA_CLEANUP = function()
     pcall(function() Rayfield:Destroy() end)
 end
 
-Notify(SCRIPT_TITLE, "V3.21 已更新縮小膠囊文字為 KANLINNIA hubX 喜蝦，並鎖定坐穩駕駛座才開船！", 4.5)
+Notify(SCRIPT_TITLE, "V3.22 已修復九頭蛇島 1625 級附近跨 NPC 來回拉扯問題！", 4.5)
