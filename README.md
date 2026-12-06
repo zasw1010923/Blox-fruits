@@ -5,8 +5,8 @@ if _G.KANLINNIA_CLEANUP then
     task.wait(0.15)
 end
 
-local SCRIPT_VERSION = "V3.00"
-local SCRIPT_NAME = "KANLINNIA hubX 喜蝦"
+local SCRIPT_VERSION = "V3.10"
+local SCRIPT_TITLE = "KANLINNIA hubX 喜蝦 " .. SCRIPT_VERSION
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -21,6 +21,28 @@ local CoreGui = game:GetService("CoreGui")
 
 local LocalPlayer = Players.LocalPlayer
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+--// 清理舊版殘留介面
+for _, root in ipairs({ CoreGui, PlayerGui }) do
+    for _, g in ipairs(root:GetChildren()) do
+        if g:IsA("ScreenGui") and (g.Name:find("KANLINNIA_LG") or g.Name:find("Rayfield")) then
+            pcall(function() g:Destroy() end)
+        end
+    end
+end
+pcall(function()
+    if type(gethui) == "function" then
+        for _, g in ipairs(gethui():GetChildren()) do
+            if g:IsA("ScreenGui") and (g.Name:find("KANLINNIA_LG") or g.Name:find("Rayfield")) then
+                pcall(function() g:Destroy() end)
+            end
+        end
+    end
+end)
+
+--// 載入官方 Rayfield Gen2 UI
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/gen2"))()
+
 local Camera = Workspace.CurrentCamera
 local EnemiesFolder = Workspace:WaitForChild("Enemies")
 local WorldOrigin = Workspace:WaitForChild("_WorldOrigin")
@@ -38,9 +60,53 @@ local Sea2 = (placeId == 4442272183 or placeId == 79091703265657)
 local Sea3 = (placeId == 7449423635 or placeId == 100117331123089)
 local SeaTag = Sea3 and "第三海" or (Sea2 and "第二海" or (Sea1 and "第一海" or "未知海域"))
 
---// ==========================================
---// 全域狀態與預設設定
---// ==========================================
+local WeaponMap = {
+    ["格鬥拳法 (Melee)"] = "Melee",
+    ["劍術 (Sword)"] = "Sword",
+    ["惡魔果實 (Blox Fruit)"] = "Blox Fruit",
+    ["槍械 (Gun)"] = "Gun"
+}
+
+local StatMap = {
+    ["近戰 (Melee)"] = "Melee",
+    ["防禦 (Defense)"] = "Defense",
+    ["刀劍 (Sword)"] = "Sword",
+    ["槍砲 (Gun)"] = "Gun",
+    ["惡魔果實 (Demon Fruit)"] = "Demon Fruit"
+}
+
+local ChipMap = {
+    ["火焰晶片 (Flame)"] = "Flame",
+    ["冰凍晶片 (Ice)"] = "Ice",
+    ["震震晶片 (Quake)"] = "Quake",
+    ["閃光晶片 (Light)"] = "Light",
+    ["黑暗晶片 (Dark)"] = "Dark",
+    ["蜘蛛晶片 (Spider)"] = "Spider",
+    ["響雷晶片 (Rumble)"] = "Rumble",
+    ["岩漿晶片 (Magma)"] = "Magma",
+    ["大佛晶片 (Buddha)"] = "Buddha",
+    ["砂礫晶片 (Sand)"] = "Sand",
+    ["不死鳥晶片 (Phoenix)"] = "Phoenix",
+    ["糯米/麵團晶片 (Dough)"] = "Dough"
+}
+
+local BoatMap = {
+    ["守護者號 (Guardian)"] = "Guardian",
+    ["海賊大帆船 (PirateGrandBrigade)"] = "PirateGrandBrigade",
+    ["哨兵號 (Sentinel)"] = "Sentinel",
+    ["海賊雙桅船 (PirateBrigade)"] = "PirateBrigade",
+    ["執法者號 (Enforcer)"] = "Enforcer",
+    ["奇蹟號 (Miracle)"] = "Miracle"
+}
+
+local BaitMap = {
+    ["基礎魚餌 (Basic Bait)"] = "Basic Bait",
+    ["海帶魚餌 (Kelp Bait)"] = "Kelp Bait",
+    ["優質魚餌 (Good Bait)"] = "Good Bait",
+    ["寒冰魚餌 (Frozen Bait)"] = "Frozen Bait",
+    ["深海魚餌 (Abyssal Bait)"] = "Abyssal Bait"
+}
+
 local Config = {
     WeaponTool = "Melee",
     TweenSpeed = 300,
@@ -74,6 +140,8 @@ local Config = {
 
     AutoFarmBones = false,
     AutoCakePrince = false,
+    AutoDoughKingPrep = false,
+    AutoPhoenixPrep = false,
     AutoEliteHunter = false,
     AutoPiratesSea = false,
     AutoFactory = false,
@@ -126,650 +194,62 @@ local State = {
     GCSendHits = nil,
     QuestTryCount = 0,
     LastQuestNpcName = "",
-    ToggleSetters = {},
-    LearnedRemotes = {},
-    LearnedNPCs = {}
+    ToggleControls = {},
+    LearnedNPCs = {},
+    LearnedRemotes = {}
 }
 
---// ==========================================
---// 清除左上角殘留舊介面或官方 Rayfield 膠囊
---// ==========================================
-local function PurgeTopLeftArtifacts()
-    local targets = { CoreGui, PlayerGui }
-    pcall(function() if type(gethui) == "function" then table.insert(targets, gethui()) end end)
-    for _, root in ipairs(targets) do
-        for _, gui in ipairs(root:GetChildren()) do
-            if gui:IsA("ScreenGui") and (gui.Name:find("Rayfield") or gui.Name:find("KANLINNIA_LG")) then
-                gui:Destroy()
-            end
-        end
-    end
-end
-PurgeTopLeftArtifacts()
+local Window = Rayfield:CreateWindow({
+    name = "KANLINNIA hubX 喜蝦",
+    subtitle = SCRIPT_VERSION .. " • " .. SeaTag,
+    sidebarLayout = true,
+    configuration = {
+        enabled = true,
+        folderName = "KANLINNIA_HubX",
+        fileName = "Config_V310"
+    }
+})
 
---// ==========================================
---// Liquid Glass 液態玻璃原生 UI 引擎 (零外部依賴、無左上角膠囊)
---// ==========================================
-local LiquidGlass = {}
-
-function LiquidGlass:CreateWindow(titleText, subtitleText)
+--// 自動將官方縮小膠囊改名為 KANLINNIA hubX 喜蝦
+task.spawn(function()
     local guiParent = CoreGui
     pcall(function() if type(gethui) == "function" then guiParent = gethui() end end)
 
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "KANLINNIA_LG_UI"
-    screenGui.ResetOnSpawn = false
-    screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-    screenGui.IgnoreGuiInset = true
-    screenGui.Parent = guiParent
-
-    -- 縮小後的頂部置中液態玻璃膠囊 (完全不放左上角)
-    local miniPill = Instance.new("TextButton")
-    miniPill.Name = "MiniRestorePill"
-    miniPill.Size = UDim2.new(0, 210, 0, 34)
-    miniPill.Position = UDim2.new(0.5, -105, 0, 12)
-    miniPill.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
-    miniPill.BackgroundTransparency = 0.18
-    miniPill.BorderSizePixel = 0
-    miniPill.Text = "◈  " .. titleText
-    miniPill.TextColor3 = Color3.fromRGB(245, 248, 255)
-    miniPill.Font = Enum.Font.GothamBold
-    miniPill.TextSize = 13
-    miniPill.AutoButtonColor = false
-    miniPill.Visible = false
-    miniPill.Parent = screenGui
-
-    local pillCorner = Instance.new("UICorner")
-    pillCorner.CornerRadius = UDim.new(1, 0)
-    pillCorner.Parent = miniPill
-
-    local pillStroke = Instance.new("UIStroke")
-    pillStroke.Color = Color3.fromRGB(255, 255, 255)
-    pillStroke.Transparency = 0.62
-    pillStroke.Thickness = 1.2
-    pillStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    pillStroke.Parent = miniPill
-
-    local pillGrad = Instance.new("UIGradient")
-    pillGrad.Rotation = 35
-    pillGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(0.5, Color3.fromRGB(130, 195, 255)),
-        ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 255, 255))
-    })
-    pillGrad.Parent = pillStroke
-
-    -- 主視窗容器 (Liquid Glass 磨砂半透明層)
-    local mainFrame = Instance.new("Frame")
-    mainFrame.Name = "MainGlassFrame"
-    mainFrame.Size = UDim2.new(0, 620, 0, 410)
-    mainFrame.Position = UDim2.new(0.5, -310, 0.5, -205)
-    mainFrame.BackgroundColor3 = Color3.fromRGB(14, 17, 24)
-    mainFrame.BackgroundTransparency = 0.16
-    mainFrame.BorderSizePixel = 0
-    mainFrame.ClipsDescendants = true
-    mainFrame.Parent = screenGui
-
-    local mainCorner = Instance.new("UICorner")
-    mainCorner.CornerRadius = UDim.new(0, 18)
-    mainCorner.Parent = mainFrame
-
-    -- 液態玻璃鏡面折射外框
-    local glassStroke = Instance.new("UIStroke")
-    glassStroke.Color = Color3.fromRGB(255, 255, 255)
-    glassStroke.Transparency = 0.58
-    glassStroke.Thickness = 1.4
-    glassStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    glassStroke.Parent = mainFrame
-
-    local strokeGrad = Instance.new("UIGradient")
-    strokeGrad.Rotation = 135
-    strokeGrad.Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0.0, Color3.fromRGB(255, 255, 255)),
-        ColorSequenceKeypoint.new(0.35, Color3.fromRGB(120, 185, 255)),
-        ColorSequenceKeypoint.new(0.7, Color3.fromRGB(90, 110, 150)),
-        ColorSequenceKeypoint.new(1.0, Color3.fromRGB(240, 248, 255))
-    })
-    strokeGrad.Parent = glassStroke
-
-    -- 內部光澤層 (模擬 Liquid Glass 頂部柔光)
-    local innerGlow = Instance.new("Frame")
-    innerGlow.Size = UDim2.new(1, 0, 1, 0)
-    innerGlow.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    innerGlow.BackgroundTransparency = 0.94
-    innerGlow.BorderSizePixel = 0
-    innerGlow.ZIndex = 0
-    innerGlow.Parent = mainFrame
-
-    local innerGrad = Instance.new("UIGradient")
-    innerGrad.Rotation = 90
-    innerGrad.Transparency = NumberSequence.new({
-        NumberSequenceKeypoint.new(0, 0.0),
-        NumberSequenceKeypoint.new(0.25, 0.85),
-        NumberSequenceKeypoint.new(1, 1.0)
-    })
-    innerGrad.Parent = innerGlow
-
-    -- 頂部標題欄 (可拖曳)
-    local topBar = Instance.new("Frame")
-    topBar.Name = "TopBar"
-    topBar.Size = UDim2.new(1, 0, 0, 46)
-    topBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    topBar.BackgroundTransparency = 0.95
-    topBar.BorderSizePixel = 0
-    topBar.Parent = mainFrame
-
-    local titleLabel = Instance.new("TextLabel")
-    titleLabel.Size = UDim2.new(0, 320, 1, 0)
-    titleLabel.Position = UDim2.new(0, 18, 0, 0)
-    titleLabel.BackgroundTransparency = 1
-    titleLabel.Text = titleText .. "  <font color='#7CC4FF' size='12'>" .. subtitleText .. "</font>"
-    titleLabel.RichText = true
-    titleLabel.TextColor3 = Color3.fromRGB(248, 250, 255)
-    titleLabel.Font = Enum.Font.GothamBold
-    titleLabel.TextSize = 15
-    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-    titleLabel.Parent = topBar
-
-    local statusPill = Instance.new("TextLabel")
-    statusPill.Name = "StatusPill"
-    statusPill.Size = UDim2.new(0, 185, 0, 24)
-    statusPill.Position = UDim2.new(1, -265, 0.5, -12)
-    statusPill.BackgroundColor3 = Color3.fromRGB(35, 45, 65)
-    statusPill.BackgroundTransparency = 0.35
-    statusPill.Text = "狀態：待機中"
-    statusPill.TextColor3 = Color3.fromRGB(165, 215, 255)
-    statusPill.Font = Enum.Font.GothamMedium
-    statusPill.TextSize = 11
-    statusPill.TextTruncate = Enum.TextTruncate.AtEnd
-    statusPill.Parent = topBar
-    Instance.new("UICorner", statusPill).CornerRadius = UDim.new(1, 0)
-
-    -- 縮小按鈕 (─)
-    local minBtn = Instance.new("TextButton")
-    minBtn.Size = UDim2.new(0, 28, 0, 28)
-    minBtn.Position = UDim2.new(1, -70, 0.5, -14)
-    minBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    minBtn.BackgroundTransparency = 0.88
-    minBtn.Text = "—"
-    minBtn.TextColor3 = Color3.fromRGB(240, 245, 255)
-    minBtn.Font = Enum.Font.GothamBold
-    minBtn.TextSize = 13
-    minBtn.Parent = topBar
-    Instance.new("UICorner", minBtn).CornerRadius = UDim.new(1, 0)
-
-    -- 關閉按鈕 (✕)
-    local closeBtn = Instance.new("TextButton")
-    closeBtn.Size = UDim2.new(0, 28, 0, 28)
-    closeBtn.Position = UDim2.new(1, -36, 0.5, -14)
-    closeBtn.BackgroundColor3 = Color3.fromRGB(235, 75, 85)
-    closeBtn.BackgroundTransparency = 0.25
-    closeBtn.Text = "✕"
-    closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    closeBtn.Font = Enum.Font.GothamBold
-    closeBtn.TextSize = 13
-    closeBtn.Parent = topBar
-    Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(1, 0)
-
-    -- 拖曳功能
-    local dragging, dragStart, startPos = false, nil, nil
-    table.insert(State.Connections, topBar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = mainFrame.Position
+    local function PatchPill(desc)
+        if desc:IsA("TextLabel") then
+            if desc.Text == "Rayfield" then
+                desc.Text = "KANLINNIA hubX 喜蝦"
+            elseif desc.Text == "Tap to show" then
+                desc.Text = "點擊展開介面"
+            end
         end
-    end))
-    table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
-        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-            local delta = input.Position - dragStart
-            mainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-        end
-    end))
-    table.insert(State.Connections, UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
-        end
-    end))
+    end
 
-    -- 縮小 / 展開切換 (完全同步，無左上角殘留)
-    minBtn.MouseButton1Click:Connect(function()
-        mainFrame.Visible = false
-        miniPill.Visible = true
-    end)
-    miniPill.MouseButton1Click:Connect(function()
-        miniPill.Visible = false
-        mainFrame.Visible = true
-    end)
-    closeBtn.MouseButton1Click:Connect(function()
-        if _G.KANLINNIA_CLEANUP then
-            _G.KANLINNIA_CLEANUP()
-        end
-    end)
-
-    -- 左側分頁導覽列
-    local sideBar = Instance.new("ScrollingFrame")
-    sideBar.Name = "SideBar"
-    sideBar.Size = UDim2.new(0, 146, 1, -56)
-    sideBar.Position = UDim2.new(0, 10, 0, 50)
-    sideBar.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-    sideBar.BackgroundTransparency = 0.96
-    sideBar.BorderSizePixel = 0
-    sideBar.ScrollBarThickness = 2
-    sideBar.CanvasSize = UDim2.new(0, 0, 0, 0)
-    sideBar.AutomaticCanvasSize = Enum.AutomaticSize.Y
-    sideBar.Parent = mainFrame
-    Instance.new("UICorner", sideBar).CornerRadius = UDim.new(0, 12)
-
-    local sideLayout = Instance.new("UIListLayout")
-    sideLayout.Padding = UDim.new(0, 5)
-    sideLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-    sideLayout.Parent = sideBar
-
-    local sidePad = Instance.new("UIPadding")
-    sidePad.PaddingTop = UDim.new(0, 6)
-    sidePad.PaddingBottom = UDim.new(0, 6)
-    sidePad.Parent = sideBar
-
-    -- 右側功能內容區
-    local contentContainer = Instance.new("Frame")
-    contentContainer.Name = "ContentContainer"
-    contentContainer.Size = UDim2.new(1, -172, 1, -56)
-    contentContainer.Position = UDim2.new(0, 162, 0, 50)
-    contentContainer.BackgroundTransparency = 1
-    contentContainer.Parent = mainFrame
-
-    -- 右下角浮動通知容器
-    local notifyHolder = Instance.new("Frame")
-    notifyHolder.Name = "NotifyHolder"
-    notifyHolder.Size = UDim2.new(0, 270, 0, 220)
-    notifyHolder.Position = UDim2.new(1, -284, 1, -234)
-    notifyHolder.BackgroundTransparency = 1
-    notifyHolder.Parent = screenGui
-
-    local notifyLayout = Instance.new("UIListLayout")
-    notifyLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
-    notifyLayout.Padding = UDim.new(0, 6)
-    notifyLayout.Parent = notifyHolder
-
-    local windowObj = {
-        ScreenGui = screenGui,
-        StatusLabel = statusPill,
-        Tabs = {},
-        FirstTab = true
-    }
-
-    function windowObj:Notify(title, desc, duration)
-        task.spawn(function()
-            local card = Instance.new("Frame")
-            card.Size = UDim2.new(1, 0, 0, 58)
-            card.BackgroundColor3 = Color3.fromRGB(18, 24, 34)
-            card.BackgroundTransparency = 0.14
-            card.BorderSizePixel = 0
-            card.Parent = notifyHolder
-            Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
-
-            local st = Instance.new("UIStroke")
-            st.Color = Color3.fromRGB(130, 195, 255)
-            st.Transparency = 0.45
-            st.Thickness = 1.1
-            st.Parent = card
-
-            local tLbl = Instance.new("TextLabel")
-            tLbl.Size = UDim2.new(1, -18, 0, 20)
-            tLbl.Position = UDim2.new(0, 10, 0, 5)
-            tLbl.BackgroundTransparency = 1
-            tLbl.Text = title or SCRIPT_NAME
-            tLbl.TextColor3 = Color3.fromRGB(140, 205, 255)
-            tLbl.Font = Enum.Font.GothamBold
-            tLbl.TextSize = 12
-            tLbl.TextXAlignment = Enum.TextXAlignment.Left
-            tLbl.Parent = card
-
-            local dLbl = Instance.new("TextLabel")
-            dLbl.Size = UDim2.new(1, -18, 0, 28)
-            dLbl.Position = UDim2.new(0, 10, 0, 24)
-            dLbl.BackgroundTransparency = 1
-            dLbl.Text = desc or ""
-            dLbl.TextColor3 = Color3.fromRGB(238, 242, 250)
-            dLbl.Font = Enum.Font.Gotham
-            dLbl.TextSize = 11
-            dLbl.TextWrapped = true
-            dLbl.TextXAlignment = Enum.TextXAlignment.Left
-            dLbl.TextYAlignment = Enum.TextYAlignment.Top
-            dLbl.Parent = card
-
-            task.wait(duration or 3.2)
-            if card and card.Parent then
-                TweenService:Create(card, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
-                task.wait(0.26)
-                card:Destroy()
+    for _, d in ipairs(guiParent:GetDescendants()) do PatchPill(d) end
+    table.insert(State.Connections, guiParent.DescendantAdded:Connect(function(desc)
+        task.defer(function()
+            PatchPill(desc)
+            if desc:IsA("TextLabel") then
+                desc:GetPropertyChangedSignal("Text"):Connect(function() PatchPill(desc) end)
             end
         end)
-    end
+    end))
+end)
 
-    function windowObj:CreateTab(tabTitle)
-        local tabBtn = Instance.new("TextButton")
-        tabBtn.Size = UDim2.new(1, -12, 0, 32)
-        tabBtn.BackgroundColor3 = Color3.fromRGB(115, 185, 255)
-        tabBtn.BackgroundTransparency = 1
-        tabBtn.Text = "  " .. tabTitle
-        tabBtn.TextColor3 = Color3.fromRGB(185, 198, 220)
-        tabBtn.Font = Enum.Font.GothamMedium
-        tabBtn.TextSize = 12
-        tabBtn.TextXAlignment = Enum.TextXAlignment.Left
-        tabBtn.AutoButtonColor = false
-        tabBtn.Parent = sideBar
-        Instance.new("UICorner", tabBtn).CornerRadius = UDim.new(0, 9)
-
-        local page = Instance.new("ScrollingFrame")
-        page.Name = tabTitle
-        page.Size = UDim2.new(1, 0, 1, 0)
-        page.BackgroundTransparency = 1
-        page.BorderSizePixel = 0
-        page.ScrollBarThickness = 3
-        page.ScrollBarImageColor3 = Color3.fromRGB(130, 195, 255)
-        page.CanvasSize = UDim2.new(0, 0, 0, 0)
-        page.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        page.Visible = false
-        page.Parent = contentContainer
-
-        local pageLayout = Instance.new("UIListLayout")
-        pageLayout.Padding = UDim.new(0, 7)
-        pageLayout.Parent = page
-
-        local pagePad = Instance.new("UIPadding")
-        pagePad.PaddingTop = UDim.new(0, 2)
-        pagePad.PaddingBottom = UDim.new(0, 10)
-        pagePad.PaddingRight = UDim.new(0, 6)
-        pagePad.Parent = page
-
-        local function ActivateTab()
-            for _, t in ipairs(windowObj.Tabs) do
-                t.Page.Visible = false
-                t.Btn.BackgroundTransparency = 1
-                t.Btn.TextColor3 = Color3.fromRGB(185, 198, 220)
-                t.Btn.Font = Enum.Font.GothamMedium
-            end
-            page.Visible = true
-            tabBtn.BackgroundTransparency = 0.78
-            tabBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-            tabBtn.Font = Enum.Font.GothamBold
-        end
-
-        tabBtn.MouseButton1Click:Connect(ActivateTab)
-        table.insert(windowObj.Tabs, { Btn = tabBtn, Page = page })
-        if windowObj.FirstTab then
-            windowObj.FirstTab = false
-            ActivateTab()
-        end
-
-        local tabObj = {}
-
-        function tabObj:Section(secTitle)
-            local lbl = Instance.new("TextLabel")
-            lbl.Size = UDim2.new(1, 0, 0, 22)
-            lbl.BackgroundTransparency = 1
-            lbl.Text = "  ◈ " .. secTitle
-            lbl.TextColor3 = Color3.fromRGB(130, 198, 255)
-            lbl.Font = Enum.Font.GothamBold
-            lbl.TextSize = 12
-            lbl.TextXAlignment = Enum.TextXAlignment.Left
-            lbl.Parent = page
-        end
-
-        function tabObj:Button(btnText, callback)
-            local btn = Instance.new("TextButton")
-            btn.Size = UDim2.new(1, 0, 0, 34)
-            btn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-            btn.BackgroundTransparency = 0.91
-            btn.Text = "   " .. btnText
-            btn.TextColor3 = Color3.fromRGB(242, 246, 255)
-            btn.Font = Enum.Font.GothamMedium
-            btn.TextSize = 12.5
-            btn.TextXAlignment = Enum.TextXAlignment.Left
-            btn.AutoButtonColor = false
-            btn.Parent = page
-            Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
-
-            local st = Instance.new("UIStroke")
-            st.Color = Color3.fromRGB(255, 255, 255)
-            st.Transparency = 0.82
-            st.Thickness = 1
-            st.Parent = btn
-
-            btn.MouseEnter:Connect(function()
-                TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundTransparency = 0.84 }):Play()
-            end)
-            btn.MouseLeave:Connect(function()
-                TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundTransparency = 0.91 }):Play()
-            end)
-            btn.MouseButton1Click:Connect(function()
-                if callback then task.spawn(callback) end
-            end)
-            return btn
-        end
-
-        function tabObj:Toggle(tglText, configKey, defaultVal, callback)
-            local state = (defaultVal == true)
-            if configKey then Config[configKey] = state end
-
-            local row = Instance.new("TextButton")
-            row.Size = UDim2.new(1, 0, 0, 36)
-            row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-            row.BackgroundTransparency = 0.92
-            row.Text = ""
-            row.AutoButtonColor = false
-            row.Parent = page
-            Instance.new("UICorner", row).CornerRadius = UDim.new(0, 10)
-
-            local st = Instance.new("UIStroke")
-            st.Color = Color3.fromRGB(255, 255, 255)
-            st.Transparency = 0.84
-            st.Thickness = 1
-            st.Parent = row
-
-            local lbl = Instance.new("TextLabel")
-            lbl.Size = UDim2.new(1, -66, 1, 0)
-            lbl.Position = UDim2.new(0, 12, 0, 0)
-            lbl.BackgroundTransparency = 1
-            lbl.Text = tglText
-            lbl.TextColor3 = Color3.fromRGB(238, 243, 252)
-            lbl.Font = Enum.Font.GothamMedium
-            lbl.TextSize = 12.5
-            lbl.TextXAlignment = Enum.TextXAlignment.Left
-            lbl.Parent = row
-
-            local switchBg = Instance.new("Frame")
-            switchBg.Size = UDim2.new(0, 42, 0, 22)
-            switchBg.Position = UDim2.new(1, -52, 0.5, -11)
-            switchBg.BackgroundColor3 = state and Color3.fromRGB(65, 165, 255) or Color3.fromRGB(55, 62, 78)
-            switchBg.BorderSizePixel = 0
-            switchBg.Parent = row
-            Instance.new("UICorner", switchBg).CornerRadius = UDim.new(1, 0)
-
-            local knob = Instance.new("Frame")
-            knob.Size = UDim2.new(0, 16, 0, 16)
-            knob.Position = state and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
-            knob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-            knob.BorderSizePixel = 0
-            knob.Parent = switchBg
-            Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
-
-            local function SetValue(newVal, triggerCb)
-                state = (newVal == true)
-                if configKey then Config[configKey] = state end
-                TweenService:Create(switchBg, TweenInfo.new(0.18), {
-                    BackgroundColor3 = state and Color3.fromRGB(65, 165, 255) or Color3.fromRGB(55, 62, 78)
-                }):Play()
-                TweenService:Create(knob, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {
-                    Position = state and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
-                }):Play()
-                if triggerCb and callback then
-                    task.spawn(callback, state)
-                end
-            end
-
-            row.MouseButton1Click:Connect(function()
-                SetValue(not state, true)
-            end)
-
-            if configKey then
-                State.ToggleSetters[configKey] = function(v) SetValue(v, false) end
-            end
-            return SetValue
-        end
-
-        function tabObj:Slider(sldText, minVal, maxVal, defaultVal, configKey, callback)
-            local curVal = defaultVal or minVal
-            if configKey then Config[configKey] = curVal end
-
-            local box = Instance.new("Frame")
-            box.Size = UDim2.new(1, 0, 0, 48)
-            box.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-            box.BackgroundTransparency = 0.92
-            box.Parent = page
-            Instance.new("UICorner", box).CornerRadius = UDim.new(0, 10)
-
-            local lbl = Instance.new("TextLabel")
-            lbl.Size = UDim2.new(1, -24, 0, 22)
-            lbl.Position = UDim2.new(0, 12, 0, 3)
-            lbl.BackgroundTransparency = 1
-            lbl.Text = sldText .. " :  " .. tostring(curVal)
-            lbl.TextColor3 = Color3.fromRGB(235, 242, 255)
-            lbl.Font = Enum.Font.GothamMedium
-            lbl.TextSize = 12
-            lbl.TextXAlignment = Enum.TextXAlignment.Left
-            lbl.Parent = box
-
-            local track = Instance.new("TextButton")
-            track.Size = UDim2.new(1, -24, 0, 8)
-            track.Position = UDim2.new(0, 12, 0, 30)
-            track.BackgroundColor3 = Color3.fromRGB(48, 56, 72)
-            track.Text = ""
-            track.AutoButtonColor = false
-            track.Parent = box
-            Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-
-            local fill = Instance.new("Frame")
-            local initAlpha = math.clamp((curVal - minVal) / math.max(1, (maxVal - minVal)), 0, 1)
-            fill.Size = UDim2.new(initAlpha, 0, 1, 0)
-            fill.BackgroundColor3 = Color3.fromRGB(85, 175, 255)
-            fill.BorderSizePixel = 0
-            fill.Parent = track
-            Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
-
-            local sliding = false
-            local function UpdateFromInput(input)
-                local relX = math.clamp((input.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), 0, 1)
-                curVal = math.floor(minVal + (maxVal - minVal) * relX + 0.5)
-                fill.Size = UDim2.new(relX, 0, 1, 0)
-                lbl.Text = sldText .. " :  " .. tostring(curVal)
-                if configKey then Config[configKey] = curVal end
-                if callback then callback(curVal) end
-            end
-
-            track.InputBegan:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    sliding = true
-                    UpdateFromInput(input)
-                end
-            end)
-            table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
-                if sliding and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                    UpdateFromInput(input)
-                end
-            end))
-            table.insert(State.Connections, UserInputService.InputEnded:Connect(function(input)
-                if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                    sliding = false
-                end
-            end))
-        end
-
-        function tabObj:Dropdown(dropText, optionsList, defaultOpt, callback)
-            local selected = defaultOpt or (optionsList[1] or "未選擇")
-            local expanded = false
-
-            local holder = Instance.new("Frame")
-            holder.Size = UDim2.new(1, 0, 0, 36)
-            holder.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-            holder.BackgroundTransparency = 0.91
-            holder.ClipsDescendants = true
-            holder.Parent = page
-            Instance.new("UICorner", holder).CornerRadius = UDim.new(0, 10)
-
-            local header = Instance.new("TextButton")
-            header.Size = UDim2.new(1, 0, 0, 36)
-            header.BackgroundTransparency = 1
-            header.Text = "   " .. dropText .. " ： " .. tostring(selected) .. "  ▾"
-            header.TextColor3 = Color3.fromRGB(238, 244, 255)
-            header.Font = Enum.Font.GothamMedium
-            header.TextSize = 12
-            header.TextXAlignment = Enum.TextXAlignment.Left
-            header.Parent = holder
-
-            local optListFrame = Instance.new("ScrollingFrame")
-            optListFrame.Size = UDim2.new(1, -12, 0, 120)
-            optListFrame.Position = UDim2.new(0, 6, 0, 38)
-            optListFrame.BackgroundColor3 = Color3.fromRGB(16, 20, 28)
-            optListFrame.BackgroundTransparency = 0.25
-            optListFrame.BorderSizePixel = 0
-            optListFrame.ScrollBarThickness = 2
-            optListFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-            optListFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-            optListFrame.Parent = holder
-            Instance.new("UICorner", optListFrame).CornerRadius = UDim.new(0, 8)
-
-            local oLayout = Instance.new("UIListLayout")
-            oLayout.Padding = UDim.new(0, 3)
-            oLayout.Parent = optListFrame
-
-            for _, opt in ipairs(optionsList) do
-                local ob = Instance.new("TextButton")
-                ob.Size = UDim2.new(1, -6, 0, 26)
-                ob.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-                ob.BackgroundTransparency = 0.94
-                ob.Text = "  " .. tostring(opt)
-                ob.TextColor3 = Color3.fromRGB(220, 232, 250)
-                ob.Font = Enum.Font.Gotham
-                ob.TextSize = 11.5
-                ob.TextXAlignment = Enum.TextXAlignment.Left
-                ob.Parent = optListFrame
-                Instance.new("UICorner", ob).CornerRadius = UDim.new(0, 6)
-
-                ob.MouseButton1Click:Connect(function()
-                    selected = opt
-                    expanded = false
-                    header.Text = "   " .. dropText .. " ： " .. tostring(selected) .. "  ▾"
-                    holder.Size = UDim2.new(1, 0, 0, 36)
-                    if callback then task.spawn(callback, opt) end
-                end)
-            end
-
-            header.MouseButton1Click:Connect(function()
-                expanded = not expanded
-                holder.Size = expanded and UDim2.new(1, 0, 0, 164) or UDim2.new(1, 0, 0, 36)
-            end)
-        end
-
-        return tabObj
-    end
-
-    return windowObj
+local function Notify(title, content, duration)
+    Rayfield:Notify({
+        title = title or SCRIPT_TITLE,
+        content = content or "",
+        duration = duration or 3.5
+    })
 end
-
-local UI = LiquidGlass:CreateWindow(SCRIPT_NAME, SCRIPT_VERSION .. " • " .. SeaTag)
 
 local function SetStatus(txt)
     State.StatusText = txt
-    if UI and UI.StatusLabel then
-        UI.StatusLabel.Text = "狀態：" .. txt
-    end
 end
 
 --// ==========================================
---// 基礎核心輔助函數 (已逐條審查安全防錯)
+--// 基礎核心函數與互動觸發器
 --// ==========================================
 local function SafeInvoke(...)
     local args = { ... }
@@ -843,6 +323,22 @@ local function InteractNearby(radius)
     end
 end
 
+local function ClickDialogueOptionIfVisible()
+    local mainGui = PlayerGui:FindFirstChild("Main")
+    if not mainGui then return end
+    local dialogue = mainGui:FindFirstChild("Dialogue")
+    if dialogue and dialogue.Visible then
+        for _, btn in ipairs(dialogue:GetDescendants()) do
+            if btn:IsA("TextButton") and btn.Visible and (btn.Name:find("Option") or btn.Name == "Accept" or btn.Name == "Next") then
+                if type(firesignal) == "function" then
+                    pcall(firesignal, btn.MouseButton1Click)
+                    pcall(firesignal, btn.Activated)
+                end
+            end
+        end
+    end
+end
+
 local function SetAntiGravity(enable)
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -857,12 +353,18 @@ local function SetAntiGravity(enable)
             bv.Parent = hrp
         end
         for _, part in ipairs(char:GetDescendants()) do
-            if part:IsA("BasePart") and part.CanCollide then
-                part.CanCollide = false
-            end
+            if part:IsA("BasePart") and part.CanCollide then part.CanCollide = false end
         end
     else
         if bv then bv:Destroy() end
+    end
+end
+
+local boatSteerConnection = nil
+local function StopBoatNavigation()
+    if boatSteerConnection then
+        pcall(function() boatSteerConnection:Disconnect() end)
+        boatSteerConnection = nil
     end
 end
 
@@ -881,10 +383,11 @@ local function StopTween()
     end
 end
 
-local function SetToggle(key, val)
+local function SetToggleState(key, val)
     Config[key] = val
-    if State.ToggleSetters[key] then
-        pcall(State.ToggleSetters[key], val)
+    local ctrl = State.ToggleControls[key]
+    if ctrl and type(ctrl.Set) == "function" then
+        pcall(function() ctrl:Set(val) end)
     end
 end
 
@@ -896,17 +399,16 @@ local function StopAllAutomation()
     }
     for k, v in pairs(Config) do
         if type(v) == "boolean" and not keepOn[k] then
-            SetToggle(k, false)
+            SetToggleState(k, false)
         end
     end
+    StopBoatNavigation()
     StopTween()
     SetStatus("已緊急停止全部自動化")
-    UI:Notify(SCRIPT_NAME, "已關閉所有自動農怪、副本與駕船！", 3)
+    Notify(SCRIPT_TITLE, "已關閉所有自動農怪、副本與駕船開關！", 3)
 end
 
---// ==========================================
---// 背景自動環境探測器 (自動學習伺服器真實物件)
---// ==========================================
+--// 背景自動學習 NPC 與 Remote
 local function RunBackgroundAutoCalibration()
     pcall(function()
         for _, r in ipairs(Remotes:GetChildren()) do
@@ -916,42 +418,48 @@ local function RunBackgroundAutoCalibration()
         if npcs then
             for _, npc in ipairs(npcs:GetChildren()) do
                 local part = GetModelPart(npc)
-                if part then
-                    State.LearnedNPCs[npc.Name] = part.Position
-                end
+                if part then State.LearnedNPCs[npc.Name] = part.Position end
             end
         end
     end)
 end
 task.spawn(RunBackgroundAutoCalibration)
 
-local function ExportAutoCollectedDiagnostics()
+local function RunDeepEnvironmentDump()
     RunBackgroundAutoCalibration()
     local lines = {
-        "=== " .. SCRIPT_NAME .. " " .. SCRIPT_VERSION .. " 自動收集環境資料 ===",
-        "海域: " .. SeaTag .. " | PlaceId: " .. tostring(placeId),
-        "--- 已自動學習到的 NPC 座標 ---"
+        "=== " .. SCRIPT_TITLE .. " 環境診斷報告 ===",
+        "海域：" .. SeaTag .. " | 狀態：" .. State.StatusText
     }
-    for name, pos in pairs(State.LearnedNPCs) do
-        table.insert(lines, string.format("%s = Vector3.new(%.1f, %.1f, %.1f)", name, pos.X, pos.Y, pos.Z))
+    local hrp = GetHRP()
+    if hrp then
+        table.insert(lines, string.format("當前座標：%.1f, %.1f, %.1f", hrp.Position.X, hrp.Position.Y, hrp.Position.Z))
+        table.insert(lines, "--- 周遭 150 格內互動物件 ---")
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if (obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector")) and obj.Parent then
+                local p = obj.Parent
+                local part = p:IsA("BasePart") and p or (p:IsA("Model") and GetModelPart(p))
+                if part and (part.Position - hrp.Position).Magnitude <= 150 then
+                    table.insert(lines, string.format("[%s] %s -> %s", obj.ClassName, obj.Name, p:GetFullName()))
+                end
+            end
+        end
     end
-    table.insert(lines, "--- 已偵測到的 Remotes ---")
-    for rName, rClass in pairs(State.LearnedRemotes) do
-        table.insert(lines, rName .. " (" .. rClass .. ")")
+    table.insert(lines, "--- 已學習 NPC 座標 ---")
+    for n, pos in pairs(State.LearnedNPCs) do
+        table.insert(lines, string.format("%s = %.1f, %.1f, %.1f", n, pos.X, pos.Y, pos.Z))
     end
-    local report = table.concat(lines, "\n")
+    local fullText = table.concat(lines, "\n")
     if type(setclipboard) == "function" then
-        pcall(setclipboard, report)
-        UI:Notify(SCRIPT_NAME, "已自動收集 NPC 與 Remote 並複製到剪貼簿！", 5)
+        pcall(setclipboard, fullText)
+        Notify("診斷報告已複製", "已將周遭互動物件與 NPC 座標複製到剪貼簿！", 5)
     else
-        warn(report)
-        UI:Notify(SCRIPT_NAME, "已輸出診斷資料至 F9 控制台！", 4)
+        warn(fullText)
+        Notify("診斷報告已輸出", "已輸出至 F9 控制台！", 4)
     end
 end
 
---// ==========================================
 --// 傳送門與飛行引擎
---// ==========================================
 local function FindNearestPortal(targetPos)
     local portals = {}
     if Sea3 then
@@ -1042,9 +550,7 @@ local function TweenTo(targetCFrame, customSpeed)
     tween:Play()
 end
 
---// ==========================================
---// 戰鬥系統 (極速連擊 + 聚怪 + 殘血保命)
---// ==========================================
+--// 戰鬥 Hook 與攻擊系統
 local function ScanCombatHooks()
     if type(getgc) == "function" then
         pcall(function()
@@ -1139,11 +645,10 @@ local function PerformCombatAttack(targetEnemy, overrideWeaponType, customYOffse
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not char or not hrp or not hum or not IsAlive(targetEnemy) then return end
 
-    -- 殘血保命升空回血 (Auto Safe Mode)
     if Config.AutoSafeMode and hum.MaxHealth > 0 then
         local hpPct = (hum.Health / hum.MaxHealth) * 100
         if hpPct <= Config.SafeHealthPct then
-            SetStatus(string.format("残血保命升空回血中 (%.0f%%)", hpPct))
+            SetStatus(string.format("殘血保命升空回血 (%.0f%%)", hpPct))
             TweenTo(hrp.CFrame + Vector3.new(0, 120, 0), 380)
             return
         end
@@ -1228,7 +733,7 @@ local function PerformCombatAttack(targetEnemy, overrideWeaponType, customYOffse
 end
 
 --// ==========================================
---// 重寫：雙軌推進自動駕船出海系統 (保證開得出去)
+--// 雙軌推進自動駕船出海系統
 --// ==========================================
 local function FindAnySeaEventTarget()
     for _, enemy in ipairs(EnemiesFolder:GetChildren()) do
@@ -1260,7 +765,6 @@ local function FindMyOwnedBoat()
     return nil
 end
 
--- 自動尋找最近的 Boat Dealer NPC 座標
 local function GetNearestBoatDealerCFrame()
     RunBackgroundAutoCalibration()
     local hrp = GetHRP()
@@ -1281,15 +785,6 @@ local function GetNearestBoatDealerCFrame()
 end
 
 local lastBoatActionTick = 0
-local boatSteerConnection = nil
-
-local function StopBoatNavigation()
-    if boatSteerConnection then
-        pcall(function() boatSteerConnection:Disconnect() end)
-        boatSteerConnection = nil
-    end
-end
-
 local function RunAutoSailAndSeaFarm()
     local seaTarget, yOff = FindAnySeaEventTarget()
     if seaTarget then
@@ -1343,10 +838,9 @@ local function RunAutoSailAndSeaFarm()
         return
     end
 
-    -- 已坐在駕駛座：啟動 Heartbeat 高頻物理 + CFrame 雙向推進引擎
     StopTween()
     SetAntiGravity(false)
-    SetStatus("全速駕船向外海巡航中 (速度: " .. tostring(Config.BoatSpeed) .. ")")
+    SetStatus("全速駕船向外海巡航中 (" .. tostring(Config.BoatSpeed) .. ")")
 
     if not boatSteerConnection then
         boatSteerConnection = RunService.Heartbeat:Connect(function(dt)
@@ -1363,14 +857,10 @@ local function RunAutoSailAndSeaFarm()
                 return
             end
 
-            -- 解除船體可能殘留的 Anchored 或物理鎖死
             for _, part in ipairs(b:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    part.Anchored = false
-                end
+                if part:IsA("BasePart") then part.Anchored = false end
             end
 
-            -- 計算外海深水目標方向 (遠離島嶼中心)
             local deepGoal = Sea3 and Vector3.new(-38000, s.Position.Y, 26000) or (Sea2 and Vector3.new(-19500, s.Position.Y, 19500) or Vector3.new(26000, s.Position.Y, 26000))
             local flatVec = Vector3.new(deepGoal.X - s.Position.X, 0, deepGoal.Z - s.Position.Z)
             if flatVec.Magnitude < 300 then
@@ -1380,7 +870,6 @@ local function RunAutoSailAndSeaFarm()
             local dir = flatVec.Unit
             local spd = math.clamp(tonumber(Config.BoatSpeed) or 240, 80, 380)
 
-            -- 雙軌推進：同時設定線速度與平滑 CFrame 步進，徹底解決船卡原地不動
             local targetWaterY = math.max(s.Position.Y, 4.5)
             local nextPos = Vector3.new(s.Position.X + dir.X * spd * dt, targetWaterY, s.Position.Z + dir.Z * spd * dt)
             s.AssemblyLinearVelocity = Vector3.new(dir.X * spd, 0, dir.Z * spd)
@@ -1391,12 +880,13 @@ local function RunAutoSailAndSeaFarm()
 end
 
 --// ==========================================
---// 重寫：高相容 BillboardGui + Highlight 雙引擎 ESP 透視
---// (低畫質也能隔牆清楚看到名稱與距離)
+--// 高相容 BillboardGui + Highlight 雙引擎 ESP 透視
 --// ==========================================
-local ESPFolder = Instance.new("Folder")
-ESPFolder.Name = "KANLINNIA_ESP_BILLBOARDS"
-ESPFolder.Parent = UI.ScreenGui
+local ESPContainer = Instance.new("ScreenGui")
+ESPContainer.Name = "KANLINNIA_ESP_LAYER"
+ESPContainer.ResetOnSpawn = false
+ESPContainer.IgnoreGuiInset = true
+ESPContainer.Parent = CoreGui
 
 local ActiveESPMap = {}
 
@@ -1408,17 +898,17 @@ local function UpsertBillboardESP(targetKey, adorneePart, displayText, accentCol
     local rec = ActiveESPMap[targetKey]
     if not rec or not rec.Gui or not rec.Gui.Parent then
         local bb = Instance.new("BillboardGui")
-        bb.Name = "LG_ESP"
+        bb.Name = "ESP_Tag"
         bb.Adornee = adorneePart
-        bb.Size = UDim2.new(0, 180, 0, 34)
+        bb.Size = UDim2.new(0, 185, 0, 32)
         bb.StudsOffset = Vector3.new(0, 2.5, 0)
         bb.AlwaysOnTop = true
         bb.MaxDistance = 50000
-        bb.Parent = ESPFolder
+        bb.Parent = ESPContainer
 
         local bg = Instance.new("Frame")
         bg.Size = UDim2.new(1, 0, 1, 0)
-        bg.BackgroundColor3 = Color3.fromRGB(14, 18, 26)
+        bg.BackgroundColor3 = Color3.fromRGB(15, 19, 28)
         bg.BackgroundTransparency = 0.25
         bg.Parent = bb
         Instance.new("UICorner", bg).CornerRadius = UDim.new(1, 0)
@@ -1455,7 +945,7 @@ local function PruneStaleESP(validKeys)
 end
 
 --// ==========================================
---// 任務資料庫與常用功能邏輯
+--// 任務與島嶼資料表
 --// ==========================================
 local function GetActiveQuestText()
     local mainGui = PlayerGui:FindFirstChild("Main")
@@ -1635,42 +1125,136 @@ local function StoreAllBackpackFruits()
     end
 end
 
---// ==========================================
---// 建立 Liquid Glass 精簡實戰分頁 (移除所有多餘假功能)
---// ==========================================
-local TabMain = UI:CreateTab("農等 / 首領")
-local TabRaid = UI:CreateTab("覺醒副本 / 道場")
-local TabSea  = UI:CreateTab("駕船出海 / 釣魚")
-local TabRace = UI:CreateTab("種族 V2 / V3 / V4")
-local TabTele = UI:CreateTab("島嶼傳送 / 商店")
-local TabESP  = UI:CreateTab("透視 / 果實 / 加點")
-local TabMisc = UI:CreateTab("戰鬥增強 / 診斷")
+local IslandNames = {
+    ["Windmill Village"] = "風車村 (海賊新手島)", ["Jungle"] = "叢林島", ["Pirate Village"] = "海賊村",
+    ["Desert"] = "沙漠島", ["Frozen Village"] = "冰封村", ["Marine Fortress"] = "海軍要塞",
+    ["Skylands"] = "空島第一層 (下層)", ["Prison"] = "推進城監獄", ["Colosseum"] = "鬥技場",
+    ["Magma Village"] = "岩漿村", ["Underwater City"] = "魚人島 / 海底城市 (第一海)", ["Fountain City"] = "噴泉城",
+    ["Kingdom of Rose"] = "薔薇王國", ["Cafe"] = "咖啡廳 (第二海安全區)", ["Mansion"] = "明哥豪宅 / 龜島豪宅",
+    ["Green Zone"] = "綠色地帶", ["Graveyard"] = "墓地島", ["Snow Mountain"] = "雪山",
+    ["Hot and Cold"] = "冰火島", ["Cursed Ship"] = "詛咒幽靈船", ["Ice Castle"] = "冰之城堡",
+    ["Forgotten Island"] = "被遺忘的島嶼", ["Port Town"] = "港口小鎮", ["Hydra Island"] = "九頭蛇島",
+    ["Dragon Dojo"] = "龍族道場", ["Great Tree"] = "巨樹島", ["Floating Turtle"] = "浮龜島",
+    ["Castle on the Sea"] = "海上城堡", ["Haunted Castle"] = "鬧鬼城堡", ["Cake Loaf"] = "蛋糕島",
+    ["Tiki Outpost"] = "提基前哨站", ["Submerged Island"] = "第三海海底城 (潛水艇)", ["Temple of Time"] = "時間神殿 (V4)"
+}
 
---// 1. 農等 / 首領
-TabMain:Button("⏹ 緊急停止全部自動化 (一鍵全關)", StopAllAutomation)
-TabMain:Section("基礎農等與專精")
-TabMain:Dropdown("使用武器類型", { "格鬥拳法 (Melee)", "劍術 (Sword)", "惡魔果實 (Blox Fruit)", "槍械 (Gun)" }, "格鬥拳法 (Melee)", function(v)
-    local m = { ["格鬥拳法 (Melee)"] = "Melee", ["劍術 (Sword)"] = "Sword", ["惡魔果實 (Blox Fruit)"] = "Blox Fruit", ["槍械 (Gun)"] = "Gun" }
-    Config.WeaponTool = m[v] or "Melee"
-end)
-TabMain:Toggle("自動農等級 (自動接任 + 聚怪連擊)", "AutoFarmLevel", false, function(v) if not v then StopTween() end end)
-TabMain:Toggle("自動擊殺最近敵人", "AutoFarmNearest", false, function(v) if not v then StopTween() end end)
-TabMain:Toggle("自動刷果實專精 (殘血切果實尾刀)", "AutoFarmMastery", false, function(v) if not v then StopTween() end end)
-TabMain:Slider("專精切換血量百分比 (%)", 5, 80, 25, "MasteryHealthPct")
-TabMain:Toggle("自動收集地圖寶箱", "AutoCollectChest", false, function(v) if not v then StopTween() end end)
+--// ==========================================
+--// 建立 Rayfield Gen2 分頁 (全繁體中文)
+--// ==========================================
+local Tabs = {
+    Main = Window:CreateTab({ name = "自動農等 / 首領", icon = "rbxassetid://10734950309" }),
+    RaidPrep = Window:CreateTab({ name = "覺醒副本 / 道場", icon = "rbxassetid://10723407389" }),
+    Sea = Window:CreateTab({ name = "駕船出海 / 釣魚", icon = "rbxassetid://10709782497" }),
+    Race = Window:CreateTab({ name = "種族進化 V2/3/4", icon = "rbxassetid://10747373176" }),
+    Teleport = Window:CreateTab({ name = "全中文島嶼傳送", icon = "rbxassetid://10734886202" }),
+    Shop = Window:CreateTab({ name = "完整功能商店", icon = "rbxassetid://10734952273" }),
+    StatsFruit = Window:CreateTab({ name = "透視 / 果實 / 加點", icon = "rbxassetid://10723346959" }),
+    Misc = Window:CreateTab({ name = "戰鬥增強 / 探測器", icon = "rbxassetid://10734950020" })
+}
 
-TabMain:Section("首領與材料農取")
-local bossOpts = {}
+--// 分頁 1：自動農等 / 首領
+Tabs.Main:CreateButton({
+    name = "⏹ 緊急停止全部自動化 (一鍵關閉農怪、副本與駕船)",
+    callback = StopAllAutomation
+})
+Tabs.Main:CreateDivider()
+
+Tabs.Main:CreateDropdown({
+    name = "選擇使用武器類型",
+    options = { "格鬥拳法 (Melee)", "劍術 (Sword)", "惡魔果實 (Blox Fruit)", "槍械 (Gun)" },
+    default = "格鬥拳法 (Melee)",
+    flag = "WeaponToolCN",
+    callback = function(v) Config.WeaponTool = WeaponMap[v] or "Melee" end
+})
+
+State.ToggleControls["AutoFarmLevel"] = Tabs.Main:CreateToggle({
+    name = "自動農等級 (自動接任 + 聚怪連擊)",
+    default = false,
+    flag = "AutoFarmLevel",
+    callback = function(v)
+        Config.AutoFarmLevel = v
+        State.QuestTryCount = 0
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoFarmNearest"] = Tabs.Main:CreateToggle({
+    name = "自動擊殺最近敵人",
+    default = false,
+    flag = "AutoFarmNearest",
+    callback = function(v)
+        Config.AutoFarmNearest = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoFarmMastery"] = Tabs.Main:CreateToggle({
+    name = "自動刷果實專精 (殘血切果實尾刀)",
+    default = false,
+    flag = "AutoFarmMastery",
+    callback = function(v)
+        Config.AutoFarmMastery = v
+        if not v then StopTween() end
+    end
+})
+
+Tabs.Main:CreateSlider({
+    name = "專精切換血量百分比 (%)",
+    min = 5,
+    max = 80,
+    default = 25,
+    flag = "MasteryHealthPct",
+    callback = function(v) Config.MasteryHealthPct = v end
+})
+
+State.ToggleControls["AutoCollectChest"] = Tabs.Main:CreateToggle({
+    name = "自動收集寶箱",
+    default = false,
+    flag = "AutoCollectChest",
+    callback = function(v)
+        Config.AutoCollectChest = v
+        if not v then StopTween() end
+    end
+})
+
+Tabs.Main:CreateDivider()
+
+local bossList = {}
 for _, f in ipairs({ ReplicatedStorage, EnemiesFolder }) do
     for _, o in ipairs(f:GetChildren()) do
         local h = o:FindFirstChildOfClass("Humanoid")
-        if h and h.DisplayName:find("Boss") and not table.find(bossOpts, o.Name) then table.insert(bossOpts, o.Name) end
+        if h and h.DisplayName:find("Boss") and not table.find(bossList, o.Name) then table.insert(bossList, o.Name) end
     end
 end
-if #bossOpts == 0 then table.insert(bossOpts, "目前無已載入 Boss") end
-TabMain:Dropdown("選擇指定首領 (Boss)", bossOpts, bossOpts[1], function(v) Config.ChooseBoss = v end)
-TabMain:Toggle("自動討伐指定首領", "AutoAttackBoss", false, function(v) if not v then StopTween() end end)
-TabMain:Toggle("自動討伐所有已生成首領", "AutoAttackAllBoss", false, function(v) if not v then StopTween() end end)
+if #bossList == 0 then table.insert(bossList, "目前無已載入 Boss") end
+
+Tabs.Main:CreateDropdown({
+    name = "選擇指定首領 (Boss)",
+    options = bossList,
+    flag = "ChooseBoss",
+    callback = function(v) Config.ChooseBoss = v end
+})
+
+State.ToggleControls["AutoAttackBoss"] = Tabs.Main:CreateToggle({
+    name = "自動討伐指定首領",
+    default = false,
+    flag = "AutoAttackBoss",
+    callback = function(v)
+        Config.AutoAttackBoss = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoAttackAllBoss"] = Tabs.Main:CreateToggle({
+    name = "自動討伐所有已生成首領",
+    default = false,
+    flag = "AutoAttackAllBoss",
+    callback = function(v)
+        Config.AutoAttackAllBoss = v
+        if not v then StopTween() end
+    end
+})
 
 local MaterialTable = {
     ["皮革與廢金屬 (Leather + Scrap)"] = Sea1 and { mobs = { "Pirate", "Brute" }, pos = CFrame.new(-1257, 54, 4091) } or { mobs = { "Pirate Millionaire" }, pos = CFrame.new(-364, 116, 5692) },
@@ -1687,175 +1271,521 @@ local MaterialTable = {
 }
 local matKeys = {}
 for k in pairs(MaterialTable) do table.insert(matKeys, k) end
-TabMain:Dropdown("選擇農取材料", matKeys, matKeys[1], function(v) Config.ChooseMaterial = v end)
-TabMain:Toggle("自動農取選定材料", "AutoFarmMaterial", false, function(v) if not v then StopTween() end end)
 
---// 2. 覺醒副本 / 道場 / 事件
-TabRaid:Section("覺醒副本 (Raids)")
-local ChipMap = {
-    ["火焰晶片 (Flame)"] = "Flame", ["冰凍晶片 (Ice)"] = "Ice", ["震震晶片 (Quake)"] = "Quake",
-    ["閃光晶片 (Light)"] = "Light", ["黑暗晶片 (Dark)"] = "Dark", ["蜘蛛晶片 (Spider)"] = "Spider",
-    ["響雷晶片 (Rumble)"] = "Rumble", ["岩漿晶片 (Magma)"] = "Magma", ["大佛晶片 (Buddha)"] = "Buddha",
-    ["砂礫晶片 (Sand)"] = "Sand", ["不死鳥晶片 (Phoenix)"] = "Phoenix", ["糯米/麵團晶片 (Dough)"] = "Dough"
-}
-local chipKeys = {}
-for k in pairs(ChipMap) do table.insert(chipKeys, k) end
-TabRaid:Dropdown("選擇覺醒晶片", chipKeys, "火焰晶片 (Flame)", function(v) Config.SelectChip = ChipMap[v] or "Flame" end)
-TabRaid:Button("立即購買選定晶片", function()
-    SyncInvoke("RaidsNpc", "Select", Config.SelectChip)
-    local _, r = SyncInvoke("RaidsNpc", "Buy", Config.SelectChip)
-    UI:Notify(SCRIPT_NAME, "買晶片回應：" .. tostring(r or "已發送請求"), 3)
-end)
-TabRaid:Toggle("全自動覺醒副本 (買晶片 + 進艙啟動 + 清怪)", "AutoRaid", false, function(v) if not v then StopTween() end end)
+Tabs.Main:CreateDropdown({
+    name = "選擇農取材料",
+    options = matKeys,
+    flag = "ChooseMaterial",
+    callback = function(v) Config.ChooseMaterial = v end
+})
 
-TabRaid:Section("世界事件與特殊任務")
-TabRaid:Toggle("自動農骨頭 (第三海鬧鬼城堡)", "AutoFarmBones", false, function(v) if not v then StopTween() end end)
-TabRaid:Button("骨頭隨機抽獎 (死亡之王)", function() SafeInvoke("Bones", "Buy", 1, 1) end)
-TabRaid:Toggle("自動蛋糕王子 / 麵團王 (刷 500 怪 + 討伐)", "AutoCakePrince", false, function(v) if not v then StopTween() end end)
-TabRaid:Toggle("自動精英獵人 (Elite Hunter)", "AutoEliteHunter", false, function(v) if not v then StopTween() end end)
-TabRaid:Toggle("自動海賊襲擊 (海上城堡防守)", "AutoPiratesSea", false, function(v) if not v then StopTween() end end)
-TabRaid:Toggle("自動打 SMILE 工廠核心 (第二海)", "AutoFactory", false, function(v) if not v then StopTween() end end)
-TabRaid:Toggle("自動龍族道場 & 龍緞帶任務 (第三海)", "AutoDragonDojo", false, function(v) if not v then StopTween() end end)
-TabRaid:Toggle("自動彩色武裝色任務 (第三海)", "AutoRainbowHaki", false, function(v) if not v then StopTween() end end)
+State.ToggleControls["AutoFarmMaterial"] = Tabs.Main:CreateToggle({
+    name = "自動農取選定材料",
+    default = false,
+    flag = "AutoFarmMaterial",
+    callback = function(v)
+        Config.AutoFarmMaterial = v
+        if not v then StopTween() end
+    end
+})
 
---// 3. 駕船出海 / 釣魚
-TabSea:Section("雙軌推進自動駕船出海")
-local BoatMap = {
-    ["守護者號 (Guardian)"] = "Guardian",
-    ["海賊大帆船 (PirateGrandBrigade)"] = "PirateGrandBrigade",
-    ["哨兵號 (Sentinel)"] = "Sentinel",
-    ["海賊雙桅船 (PirateBrigade)"] = "PirateBrigade",
-    ["執法者號 (Enforcer)"] = "Enforcer",
-    ["奇蹟號 (Miracle)"] = "Miracle"
-}
-TabSea:Dropdown("選擇自動購買船隻", { "守護者號 (Guardian)", "海賊大帆船 (PirateGrandBrigade)", "哨兵號 (Sentinel)", "海賊雙桅船 (PirateBrigade)", "執法者號 (Enforcer)", "奇蹟號 (Miracle)" }, "守護者號 (Guardian)", function(v)
-    Config.SelectBoat = BoatMap[v] or "Guardian"
-end)
-TabSea:Slider("船隻巡航加速倍率", 80, 380, 240, "BoatSpeed")
-TabSea:Toggle("全自動買船並駕船向外海巡航", "AutoSailSea", false, function(v)
-    if not v then StopBoatNavigation() StopTween() end
-end)
-TabSea:Toggle("自動擊殺海上事件 (海王類/恐怖鯊/海賊船)", "AutoFarmSea", false, function(v)
-    if not v then StopTween() end
-end)
-TabSea:Toggle("自動飛往海市蜃樓島 / 史前火山島", "AutoMirageIsland", false, function(v) if not v then StopTween() end end)
-TabSea:Toggle("自動收集狐狸島藍焰", "AutoCollectAzureEmber", false, function(v) if not v then StopTween() end end)
+--// 分頁 2：覺醒副本 / 道場 / 世界事件
+Tabs.RaidPrep:CreateDropdown({
+    name = "選擇覺醒副本晶片",
+    options = {
+        "火焰晶片 (Flame)", "冰凍晶片 (Ice)", "震震晶片 (Quake)", "閃光晶片 (Light)",
+        "黑暗晶片 (Dark)", "蜘蛛晶片 (Spider)", "響雷晶片 (Rumble)", "岩漿晶片 (Magma)",
+        "大佛晶片 (Buddha)", "砂礫晶片 (Sand)", "不死鳥晶片 (Phoenix)", "糯米/麵團晶片 (Dough)"
+    },
+    default = "火焰晶片 (Flame)",
+    flag = "SelectChipCN",
+    callback = function(v) Config.SelectChip = ChipMap[v] or "Flame" end
+})
 
-TabSea:Section("自動釣魚系統")
-TabSea:Toggle("釣魚時魚餌不足自動購買", "AutoBuyBait", true)
-TabSea:Toggle("全自動釣魚 (自動拋竿 + 偵測浮標下沉收竿)", "AutoFishing", false)
+Tabs.RaidPrep:CreateButton({
+    name = "立即購買選定副本晶片",
+    callback = function()
+        task.spawn(function()
+            SyncInvoke("RaidsNpc", "Select", Config.SelectChip)
+            local _, r = SyncInvoke("RaidsNpc", "Buy", Config.SelectChip)
+            Notify(SCRIPT_TITLE, "買晶片回應：" .. tostring(r or "已發送請求"), 3)
+        end)
+    end
+})
 
---// 4. 種族 V2 / V3 / V4
-TabRace:Section("種族進化任務")
-TabRace:Toggle("全自動種族 V2 進化 (第二海採花)", "AutoRaceV2", false, function(v) if not v then StopTween() end end)
-TabRace:Toggle("全自動種族 V3 進化 (第二海接任回報)", "AutoRaceV3", false, function(v) if not v then StopTween() end end)
-TabRace:Button("傳送至第三海時間神殿", function()
-    if Sea3 then SafeInvoke("requestEntrance", Vector3.new(28282.57, 14896.85, 105.10)) end
-end)
-TabRace:Toggle("能量滿自動開啟 V4 覺醒變身 (自動按 Y)", "AutoRaceV4Awaken", false)
-TabRace:Toggle("自動開啟種族 V3 技能 (自動按 T)", "AutoRaceSkillT", false)
+State.ToggleControls["AutoRaid"] = Tabs.RaidPrep:CreateToggle({
+    name = "全自動覺醒副本 (買晶片 + 進艙啟動按鈕 + 清怪)",
+    default = false,
+    flag = "AutoRaid",
+    callback = function(v)
+        Config.AutoRaid = v
+        if not v then StopTween() end
+    end
+})
 
---// 5. 島嶼傳送 / 商店
-TabTele:Section("跨海與島嶼傳送")
-TabTele:Button("傳送至第一海", function() SafeInvoke("TravelMain") end)
-TabTele:Button("傳送至第二海", function() SafeInvoke("TravelDressrosa") end)
-TabTele:Button("傳送至第三海", function() SafeInvoke("TravelZou") end)
+Tabs.RaidPrep:CreateDivider()
 
-local IslandCN = {
-    ["Windmill Village"] = "風車村", ["Jungle"] = "叢林島", ["Pirate Village"] = "海賊村",
-    ["Desert"] = "沙漠島", ["Frozen Village"] = "冰封村", ["Marine Fortress"] = "海軍要塞",
-    ["Skylands"] = "空島下層", ["Prison"] = "推進城監獄", ["Colosseum"] = "鬥技場",
-    ["Magma Village"] = "岩漿村", ["Underwater City"] = "魚人島 (第一海)", ["Fountain City"] = "噴泉城",
-    ["Kingdom of Rose"] = "薔薇王國", ["Cafe"] = "咖啡廳 (第二海安全區)", ["Mansion"] = "豪宅",
-    ["Green Zone"] = "綠色地帶", ["Graveyard"] = "墓地島", ["Snow Mountain"] = "雪山",
-    ["Hot and Cold"] = "冰火島", ["Cursed Ship"] = "詛咒幽靈船", ["Ice Castle"] = "冰之城堡",
-    ["Forgotten Island"] = "被遺忘的島嶼", ["Port Town"] = "港口小鎮", ["Hydra Island"] = "九頭蛇島",
-    ["Great Tree"] = "巨樹島", ["Floating Turtle"] = "浮龜島", ["Castle on the Sea"] = "海上城堡",
-    ["Haunted Castle"] = "鬧鬼城堡", ["Cake Loaf"] = "蛋糕島", ["Tiki Outpost"] = "提基前哨站"
-}
-local islandLabels, labelToRaw = {}, {}
+State.ToggleControls["AutoFarmBones"] = Tabs.RaidPrep:CreateToggle({
+    name = "自動農骨頭 (第三海鬧鬼城堡)",
+    default = false,
+    flag = "AutoFarmBones",
+    callback = function(v)
+        Config.AutoFarmBones = v
+        if not v then StopTween() end
+    end
+})
+
+Tabs.RaidPrep:CreateButton({
+    name = "骨頭隨機抽獎 (死亡之王)",
+    callback = function() SafeInvoke("Bones", "Buy", 1, 1) end
+})
+
+State.ToggleControls["AutoCakePrince"] = Tabs.RaidPrep:CreateToggle({
+    name = "自動蛋糕王子 / 麵團王 (刷怪 + 討伐)",
+    default = false,
+    flag = "AutoCakePrince",
+    callback = function(v)
+        Config.AutoCakePrince = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoEliteHunter"] = Tabs.RaidPrep:CreateToggle({
+    name = "自動精英獵人 (Elite Hunter)",
+    default = false,
+    flag = "AutoEliteHunter",
+    callback = function(v)
+        Config.AutoEliteHunter = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoPiratesSea"] = Tabs.RaidPrep:CreateToggle({
+    name = "自動海賊襲擊 (海上城堡防守)",
+    default = false,
+    flag = "AutoPiratesSea",
+    callback = function(v)
+        Config.AutoPiratesSea = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoFactory"] = Tabs.RaidPrep:CreateToggle({
+    name = "自動打 SMILE 工廠核心 (第二海)",
+    default = false,
+    flag = "AutoFactory",
+    callback = function(v)
+        Config.AutoFactory = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoDragonDojo"] = Tabs.RaidPrep:CreateToggle({
+    name = "全自動龍族道場 & 龍緞帶 / 火焰餘燼任務",
+    default = false,
+    flag = "AutoDragonDojo",
+    callback = function(v)
+        Config.AutoDragonDojo = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoRainbowHaki"] = Tabs.RaidPrep:CreateToggle({
+    name = "全自動彩色武裝色任務 (第三海)",
+    default = false,
+    flag = "AutoRainbowHaki",
+    callback = function(v)
+        Config.AutoRainbowHaki = v
+        if not v then StopTween() end
+    end
+})
+
+--// 分頁 3：駕船出海 / 釣魚
+Tabs.Sea:CreateDropdown({
+    name = "選擇自動購買船隻",
+    options = {
+        "守護者號 (Guardian)", "海賊大帆船 (PirateGrandBrigade)", "哨兵號 (Sentinel)",
+        "海賊雙桅船 (PirateBrigade)", "執法者號 (Enforcer)", "奇蹟號 (Miracle)"
+    },
+    default = "守護者號 (Guardian)",
+    flag = "SelectBoatCN",
+    callback = function(v) Config.SelectBoat = BoatMap[v] or "Guardian" end
+})
+
+Tabs.Sea:CreateSlider({
+    name = "船隻巡航加速倍率",
+    min = 80,
+    max = 380,
+    default = 240,
+    flag = "BoatSpeed",
+    callback = function(v) Config.BoatSpeed = v end
+})
+
+State.ToggleControls["AutoSailSea"] = Tabs.Sea:CreateToggle({
+    name = "全自動買船並駕船向外海巡航 (雙軌推進不卡船)",
+    default = false,
+    flag = "AutoSailSea",
+    callback = function(v)
+        Config.AutoSailSea = v
+        if not v then StopBoatNavigation() StopTween() end
+    end
+})
+
+State.ToggleControls["AutoFarmSea"] = Tabs.Sea:CreateToggle({
+    name = "自動擊殺海上事件 (海王類/恐怖鯊/海賊船)",
+    default = false,
+    flag = "AutoFarmSea",
+    callback = function(v)
+        Config.AutoFarmSea = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoMirageIsland"] = Tabs.Sea:CreateToggle({
+    name = "自動飛往海市蜃樓島 / 史前火山島",
+    default = false,
+    flag = "AutoMirageIsland",
+    callback = function(v)
+        Config.AutoMirageIsland = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoCollectAzureEmber"] = Tabs.Sea:CreateToggle({
+    name = "自動收集狐狸島藍焰",
+    default = false,
+    flag = "AutoCollectAzureEmber",
+    callback = function(v)
+        Config.AutoCollectAzureEmber = v
+        if not v then StopTween() end
+    end
+})
+
+Tabs.Sea:CreateDivider()
+
+Tabs.Sea:CreateDropdown({
+    name = "選擇自動購買魚餌類型",
+    options = {
+        "基礎魚餌 (Basic Bait)", "海帶魚餌 (Kelp Bait)", "優質魚餌 (Good Bait)",
+        "寒冰魚餌 (Frozen Bait)", "深海魚餌 (Abyssal Bait)"
+    },
+    default = "基礎魚餌 (Basic Bait)",
+    flag = "SelectBaitCN",
+    callback = function(v) Config.SelectBait = BaitMap[v] or "Basic Bait" end
+})
+
+State.ToggleControls["AutoBuyBait"] = Tabs.Sea:CreateToggle({
+    name = "釣魚時魚餌不足自動購買",
+    default = true,
+    flag = "AutoBuyBait",
+    callback = function(v) Config.AutoBuyBait = v end
+})
+
+State.ToggleControls["AutoFishing"] = Tabs.Sea:CreateToggle({
+    name = "全自動釣魚 (自動拋竿 + 偵測浮標下沉收竿)",
+    default = false,
+    flag = "AutoFishing",
+    callback = function(v) Config.AutoFishing = v end
+})
+
+--// 分頁 4：種族進化 V2/3/4
+State.ToggleControls["AutoRaceV2"] = Tabs.Race:CreateToggle({
+    name = "全自動種族 V2 進化 (第二海採集三色花)",
+    default = false,
+    flag = "AutoRaceV2",
+    callback = function(v)
+        Config.AutoRaceV2 = v
+        if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoRaceV3"] = Tabs.Race:CreateToggle({
+    name = "全自動種族 V3 進化 (第二海接任與回報)",
+    default = false,
+    flag = "AutoRaceV3",
+    callback = function(v)
+        Config.AutoRaceV3 = v
+        if not v then StopTween() end
+    end
+})
+
+Tabs.Race:CreateButton({
+    name = "傳送至第三海時間神殿",
+    callback = function()
+        if Sea3 then SafeInvoke("requestEntrance", Vector3.new(28282.57, 14896.85, 105.10)) end
+    end
+})
+
+State.ToggleControls["AutoRaceV4Awaken"] = Tabs.Race:CreateToggle({
+    name = "能量滿自動開啟 V4 覺醒變身 (自動按 Y)",
+    default = false,
+    flag = "AutoRaceV4Awaken",
+    callback = function(v) Config.AutoRaceV4Awaken = v end
+})
+
+State.ToggleControls["AutoRaceSkillT"] = Tabs.Race:CreateToggle({
+    name = "自動開啟種族 V3 技能 (自動按 T)",
+    default = false,
+    flag = "AutoRaceSkillT",
+    callback = function(v) Config.AutoRaceSkillT = v end
+})
+
+--// 分頁 5：全中文島嶼傳送
+Tabs.Teleport:CreateButton({ name = "傳送至第一海", callback = function() SafeInvoke("TravelMain") end })
+Tabs.Teleport:CreateButton({ name = "傳送至第二海", callback = function() SafeInvoke("TravelDressrosa") end })
+Tabs.Teleport:CreateButton({ name = "傳送至第三海", callback = function() SafeInvoke("TravelZou") end })
+Tabs.Teleport:CreateDivider()
+
+local DisplayToRaw = {}
+local islandOpts = {}
 local locsFolder = WorldOrigin:FindFirstChild("Locations")
 if locsFolder then
     for _, loc in ipairs(locsFolder:GetChildren()) do
-        if not labelToRaw[IslandCN[loc.Name] or loc.Name] then
-            local lbl = IslandCN[loc.Name] or loc.Name
-            labelToRaw[lbl] = loc.Name
-            table.insert(islandLabels, lbl)
+        local lbl = IslandNames[loc.Name] or loc.Name
+        if not DisplayToRaw[lbl] then
+            DisplayToRaw[lbl] = loc.Name
+            table.insert(islandOpts, lbl)
         end
     end
 end
-if #islandLabels == 0 then table.insert(islandLabels, "無可用島嶼") end
-TabTele:Dropdown("選擇目標島嶼", islandLabels, islandLabels[1], function(v) Config.SelectedIsland = labelToRaw[v] or v end)
-TabTele:Button("前往選定島嶼", function()
-    local lf = WorldOrigin:FindFirstChild("Locations")
-    local target = lf and lf:FindFirstChild(Config.SelectedIsland)
-    if target then TweenTo(target.CFrame * CFrame.new(0, 150, 0)) end
-end)
+if Sea3 then
+    DisplayToRaw[IslandNames["Dragon Dojo"]] = "Dragon Dojo"
+    table.insert(islandOpts, IslandNames["Dragon Dojo"])
+end
+if #islandOpts == 0 then table.insert(islandOpts, "無可用島嶼") end
 
-TabTele:Section("常用技能與拳法商店")
-local QuickShop = {
+Tabs.Teleport:CreateDropdown({
+    name = "選擇目標島嶼",
+    options = islandOpts,
+    flag = "SelectedIsland",
+    callback = function(v) Config.SelectedIsland = DisplayToRaw[v] or v end
+})
+
+Tabs.Teleport:CreateButton({
+    name = "前往選定島嶼",
+    callback = function()
+        if Config.SelectedIsland == "Dragon Dojo" then
+            TweenTo(CFrame.new(5863.45, 1208.35, 872.60))
+            return
+        end
+        local lf = WorldOrigin:FindFirstChild("Locations")
+        local target = lf and lf:FindFirstChild(Config.SelectedIsland)
+        if target then TweenTo(target.CFrame * CFrame.new(0, 150, 0)) end
+    end
+})
+
+Tabs.Teleport:CreateButton({ name = "緊急停止飛行", callback = StopTween })
+
+--// 分頁 6：完整功能商店
+local ShopItems = {
     { "購買月步 (Geppo)", { "BuyHaki", "Geppo" } },
     { "購買武裝色霸氣 (Buso)", { "BuyHaki", "Buso" } },
     { "購買剃 (Soru)", { "BuyHaki", "Soru" } },
     { "購買見聞色霸氣 (Ken)", { "KenTalk", "Buy" } },
+    { "購買暗黑腿 (Black Leg)", { "BuyBlackLeg" } },
+    { "購買電擊 (Electro)", { "BuyElectro" } },
+    { "購買魚人空手道 (Fishman Karate)", { "BuyFishmanKarate" } },
+    { "購買龍爪 (Dragon Claw)", { "BlackbeardReward", "DragonClaw", "2" } },
+    { "購買超人拳 (Superhuman)", { "BuySuperhuman" } },
+    { "購買死亡之步 (Death Step)", { "BuyDeathStep" } },
+    { "購買鯊人空手道 (Sharkman Karate)", { "BuySharkmanKarate" } },
+    { "購買電爪 (Electric Claw)", { "BuyElectricClaw" } },
+    { "購買龍爪拳 (Dragon Talon)", { "BuyDragonTalon" } },
     { "購買神人拳 (Godhuman)", { "BuyGodhuman" } },
     { "購買血腥藝術 (Sanguine Art)", { "BuySanguineArt" } },
-    { "購買龍爪拳 (Dragon Talon)", { "BuyDragonTalon" } },
-    { "購買電爪 (Electric Claw)", { "BuyElectricClaw" } },
-    { "購買鯊人空手道 (Sharkman)", { "BuySharkmanKarate" } },
     { "重置屬性點數 (Reset Stats)", { "BlackbeardReward", "Refund", "2" } },
     { "隨機重抽種族 (Race Reroll)", { "BlackbeardReward", "Reroll", "2" } }
 }
-for _, item in ipairs(QuickShop) do
-    TabTele:Button(item[1], function() SafeInvoke(table.unpack(item[2])) end)
+for _, entry in ipairs(ShopItems) do
+    Tabs.Shop:CreateButton({
+        name = entry[1],
+        callback = function() SafeInvoke(table.unpack(entry[2])) end
+    })
 end
 
---// 6. 透視 / 果實 / 加點
-TabESP:Section("高相容隔牆透視 (BillboardGui 雙引擎)")
-TabESP:Toggle("惡魔果實位置與距離透視", "ESPFruit", false)
-TabESP:Toggle("寶箱位置與距離透視", "ESPChest", false)
-TabESP:Toggle("玩家位置與距離透視", "ESPPlayer", false)
-TabESP:Toggle("海島與特殊島嶼透視 (含海市蜃樓/狐狸島)", "ESPIsland", false)
+--// 分頁 7：透視 / 果實 / 加點
+State.ToggleControls["ESPFruit"] = Tabs.StatsFruit:CreateToggle({
+    name = "惡魔果實位置與距離透視 (低畫質可用)",
+    default = false,
+    flag = "ESPFruit",
+    callback = function(v) Config.ESPFruit = v end
+})
 
-TabESP:Section("惡魔果實自動化")
-TabESP:Button("立即隨機抽取惡魔果實", function()
-    SyncInvoke("Cousin", "Check")
-    local _, res = SyncInvoke("Cousin", "Buy")
-    UI:Notify(SCRIPT_NAME, "抽果實回應：" .. tostring(res or "已發送請求"), 4)
-end)
-TabESP:Toggle("自動定時抽果實 (每 5 秒嘗試)", "AutoRandomFruit", false)
-TabESP:Toggle("自動尋找並飛行拾取地圖果實", "AutoFindFruit", false, function(v) if not v then StopTween() end end)
-TabESP:Button("立即將背包果實存入倉庫", StoreAllBackpackFruits)
-TabESP:Toggle("自動將背包果實存入倉庫", "AutoStoreFruit", false)
+State.ToggleControls["ESPChest"] = Tabs.StatsFruit:CreateToggle({
+    name = "寶箱位置與距離透視 (低畫質可用)",
+    default = false,
+    flag = "ESPChest",
+    callback = function(v) Config.ESPChest = v end
+})
 
-TabESP:Section("自動屬性加點")
-TabESP:Dropdown("選擇加點屬性", { "近戰 (Melee)", "防禦 (Defense)", "刀劍 (Sword)", "槍砲 (Gun)", "惡魔果實 (Demon Fruit)" }, "近戰 (Melee)", function(v)
-    local sm = { ["近戰 (Melee)"] = "Melee", ["防禦 (Defense)"] = "Defense", ["刀劍 (Sword)"] = "Sword", ["槍砲 (Gun)"] = "Gun", ["惡魔果實 (Demon Fruit)"] = "Demon Fruit" }
-    Config.SelectedStat = sm[v] or "Melee"
-end)
-TabESP:Toggle("自動分配屬性點數", "AutoStats", false)
+State.ToggleControls["ESPPlayer"] = Tabs.StatsFruit:CreateToggle({
+    name = "玩家位置與距離透視 (低畫質可用)",
+    default = false,
+    flag = "ESPPlayer",
+    callback = function(v) Config.ESPPlayer = v end
+})
 
---// 7. 戰鬥增強 / 診斷
-TabMisc:Section("連擊與生存輔助")
-TabMisc:Toggle("全自動普攻連擊", "AutoPunch", true)
-TabMisc:Toggle("極速攻速連擊", "FastAttack", true)
-TabMisc:Toggle("自動施放 Z / X / C 招式", "AutoSkill", true)
-TabMisc:Toggle("自動開啟武裝色霸氣", "AutoHaki", true)
-TabMisc:Toggle("自動開啟見聞色霸氣", "AutoKen", false)
-TabMisc:Toggle("自動聚怪", "BringMob", true)
-TabMisc:Toggle("殘血保命升空回血 (Auto Safe Mode)", "AutoSafeMode", false)
-TabMisc:Slider("保命觸發血量百分比 (%)", 10, 60, 28, "SafeHealthPct")
-TabMisc:Toggle("水上行走 (Water Walk)", "WaterWalk", false)
-TabMisc:Toggle("空中無限跳 (Infinite Jump)", "InfiniteJump", false)
-TabMisc:Slider("飛行移動速度", 80, 450, 300, "TweenSpeed")
+State.ToggleControls["ESPIsland"] = Tabs.StatsFruit:CreateToggle({
+    name = "海島與特殊島嶼透視 (含海市蜃樓/狐狸島)",
+    default = false,
+    flag = "ESPIsland",
+    callback = function(v) Config.ESPIsland = v end
+})
 
-TabMisc:Section("環境探測與最佳化")
-TabMisc:Button("📡 匯出自動收集的 NPC / Remote 診斷報告", ExportAutoCollectedDiagnostics)
-TabMisc:Button("移除霧氣與雨天特效", function()
-    Lighting.FogEnd = 100000
-    local rain = Lighting:FindFirstChild("RainCorrection")
-    if rain then rain.Enabled = false end
-end)
+Tabs.StatsFruit:CreateDivider()
+
+Tabs.StatsFruit:CreateButton({
+    name = "立即隨機抽取惡魔果實",
+    callback = function()
+        task.spawn(function()
+            SyncInvoke("Cousin", "Check")
+            local _, res = SyncInvoke("Cousin", "Buy")
+            Notify(SCRIPT_TITLE, "抽果實回應：" .. tostring(res or "已發送請求"), 4)
+        end)
+    end
+})
+
+State.ToggleControls["AutoRandomFruit"] = Tabs.StatsFruit:CreateToggle({
+    name = "自動定時抽果實 (每 5 秒嘗試)",
+    default = false,
+    flag = "AutoRandomFruit",
+    callback = function(v) Config.AutoRandomFruit = v end
+})
+
+State.ToggleControls["AutoFindFruit"] = Tabs.StatsFruit:CreateToggle({
+    name = "自動尋找並飛行拾取地圖果實",
+    default = false,
+    flag = "AutoFindFruit",
+    callback = function(v)
+        Config.AutoFindFruit = v
+        if not v then StopTween() end
+    end
+})
+
+Tabs.StatsFruit:CreateButton({
+    name = "立即將背包果實存入倉庫",
+    callback = StoreAllBackpackFruits
+})
+
+State.ToggleControls["AutoStoreFruit"] = Tabs.StatsFruit:CreateToggle({
+    name = "自動將背包果實存入倉庫",
+    default = false,
+    flag = "AutoStoreFruit",
+    callback = function(v) Config.AutoStoreFruit = v end
+})
+
+Tabs.StatsFruit:CreateDivider()
+
+Tabs.StatsFruit:CreateDropdown({
+    name = "選擇自動加點屬性",
+    options = { "近戰 (Melee)", "防禦 (Defense)", "刀劍 (Sword)", "槍砲 (Gun)", "惡魔果實 (Demon Fruit)" },
+    default = "近戰 (Melee)",
+    flag = "SelectedStatCN",
+    callback = function(v) Config.SelectedStat = StatMap[v] or "Melee" end
+})
+
+State.ToggleControls["AutoStats"] = Tabs.StatsFruit:CreateToggle({
+    name = "自動分配屬性點數",
+    default = false,
+    flag = "AutoStats",
+    callback = function(v) Config.AutoStats = v end
+})
+
+--// 分頁 8：戰鬥增強 / 探測器
+Tabs.Misc:CreateButton({
+    name = "📡 匯出自動收集的 NPC / Remote 診斷報告",
+    callback = RunDeepEnvironmentDump
+})
+
+State.ToggleControls["AutoPunch"] = Tabs.Misc:CreateToggle({
+    name = "全自動普攻連擊",
+    default = true,
+    flag = "AutoPunch",
+    callback = function(v) Config.AutoPunch = v end
+})
+
+State.ToggleControls["FastAttack"] = Tabs.Misc:CreateToggle({
+    name = "極速攻速連擊",
+    default = true,
+    flag = "FastAttack",
+    callback = function(v) Config.FastAttack = v end
+})
+
+State.ToggleControls["AutoSkill"] = Tabs.Misc:CreateToggle({
+    name = "自動施放 Z / X / C 招式",
+    default = true,
+    flag = "AutoSkill",
+    callback = function(v) Config.AutoSkill = v end
+})
+
+State.ToggleControls["AutoHaki"] = Tabs.Misc:CreateToggle({
+    name = "自動開啟武裝色霸氣",
+    default = true,
+    flag = "AutoHaki",
+    callback = function(v) Config.AutoHaki = v end
+})
+
+State.ToggleControls["AutoKen"] = Tabs.Misc:CreateToggle({
+    name = "自動開啟見聞色霸氣",
+    default = false,
+    flag = "AutoKen",
+    callback = function(v) Config.AutoKen = v end
+})
+
+State.ToggleControls["BringMob"] = Tabs.Misc:CreateToggle({
+    name = "自動聚怪",
+    default = true,
+    flag = "BringMob",
+    callback = function(v) Config.BringMob = v end
+})
+
+State.ToggleControls["AutoSafeMode"] = Tabs.Misc:CreateToggle({
+    name = "殘血保命升空回血 (Auto Safe Mode)",
+    default = false,
+    flag = "AutoSafeMode",
+    callback = function(v) Config.AutoSafeMode = v end
+})
+
+Tabs.Misc:CreateSlider({
+    name = "保命觸發血量百分比 (%)",
+    min = 10,
+    max = 60,
+    default = 28,
+    flag = "SafeHealthPct",
+    callback = function(v) Config.SafeHealthPct = v end
+})
+
+State.ToggleControls["WaterWalk"] = Tabs.Misc:CreateToggle({
+    name = "水上行走 (Water Walk)",
+    default = false,
+    flag = "WaterWalk",
+    callback = function(v) Config.WaterWalk = v end
+})
+
+State.ToggleControls["InfiniteJump"] = Tabs.Misc:CreateToggle({
+    name = "空中無限跳 (Infinite Jump)",
+    default = false,
+    flag = "InfiniteJump",
+    callback = function(v) Config.InfiniteJump = v end
+})
+
+Tabs.Misc:CreateSlider({
+    name = "飛行移動速度",
+    min = 80,
+    max = 450,
+    default = 300,
+    flag = "TweenSpeed",
+    callback = function(v) Config.TweenSpeed = v end
+})
+
+Tabs.Misc:CreateButton({
+    name = "移除霧氣與雨天特效",
+    callback = function()
+        Lighting.FogEnd = 100000
+        local rain = Lighting:FindFirstChild("RainCorrection")
+        if rain then rain.Enabled = false end
+    end
+})
 
 --// ==========================================
 --// 主自動化迴圈
@@ -1868,7 +1798,7 @@ task.spawn(function()
             if Config.AutoSailSea or Config.AutoFarmSea then RunAutoSailAndSeaFarm() return end
 
             if Config.AutoRaid then
-                if Sea1 then SetToggle("AutoRaid", false) return end
+                if Sea1 then SetToggleState("AutoRaid", false) return end
                 local hrp = GetHRP()
                 if not hrp then return end
                 local lf = WorldOrigin:FindFirstChild("Locations")
@@ -1903,13 +1833,24 @@ task.spawn(function()
                     end
                     return
                 end
-                SetStatus("覺醒副本：進入傳送艙啟動")
-                if GetDistance(sciCFrame) > 10 then
-                    TweenTo(sciCFrame)
+                SetStatus("覺醒副本：進入傳送艙啟動按鈕")
+                local padPart = nil
+                for _, obj in ipairs(Workspace:GetDescendants()) do
+                    if obj:IsA("BasePart") and (obj.Position - sciCFrame.Position).Magnitude <= 160 then
+                        if obj.Name == "Pad" or obj.Name == "RaidPad" or obj.Name == "TeleportPad" or (obj.BrickColor == BrickColor.new("Lime green") and obj.Size.Y < 3) then
+                            padPart = obj
+                            break
+                        end
+                    end
+                end
+                local standCF = padPart and (padPart.CFrame * CFrame.new(0, 3.5, 0)) or sciCFrame
+                if GetDistance(standCF) > 10 then
+                    TweenTo(standCF)
                 else
                     StopTween()
                     SetAntiGravity(true)
-                    if tick() - lastPrepTick >= 1.2 then
+                    hrp.CFrame = standCF
+                    if tick() - lastPrepTick >= 1.0 then
                         lastPrepTick = tick()
                         SafeInvoke("RaidsNpc", "Start")
                         InteractNearby(180)
@@ -1919,7 +1860,7 @@ task.spawn(function()
             end
 
             if Config.AutoDragonDojo then
-                if not Sea3 then SetToggle("AutoDragonDojo", false) return end
+                if not Sea3 then SetToggleState("AutoDragonDojo", false) return end
                 for _, obj in ipairs(Workspace:GetDescendants()) do
                     if obj:IsA("BasePart") and (obj.Name == "BlazeEmber" or obj.Name == "DragonRibbon") and GetDistance(obj.CFrame) <= 2500 then
                         TweenTo(obj.CFrame)
@@ -1936,6 +1877,7 @@ task.spawn(function()
                     if tick() - lastPrepTick >= 1.5 then
                         lastPrepTick = tick()
                         InteractNearby(45)
+                        ClickDialogueOptionIfVisible()
                         SafeInvoke("DragonDojo", "RequestQuest")
                         SafeInvoke("DojoTrainer", "RequestQuest")
                     end
@@ -1946,15 +1888,15 @@ task.spawn(function()
             end
 
             if Config.AutoRainbowHaki then
-                if not Sea3 then SetToggle("AutoRainbowHaki", false) return end
-                local act = GetActiveQuestText()
-                if not act then
+                if not Sea3 then SetToggleState("AutoRainbowHaki", false) return end
+                if not GetActiveQuestText() then
                     local hp = CFrame.new(-11892.07, 930.57, -8760.15)
                     if GetDistance(hp) > 16 then TweenTo(hp) return end
                     StopTween()
                     if tick() - lastPrepTick >= 1.5 then
                         lastPrepTick = tick()
                         InteractNearby(45)
+                        ClickDialogueOptionIfVisible()
                         SafeInvoke("HornedMan", "Bet")
                     end
                     return
@@ -2182,7 +2124,7 @@ task.spawn(function()
 end)
 
 --// ==========================================
---// 高相容 ESP 透視與輔助迴圈 (每 0.4 秒刷新)
+--// ESP 透視與輔助迴圈
 --// ==========================================
 local lastFishCastTick, lastBaitBuyTick, lastBobberY, lastKenTick, lastRaceTTick, lastV4YTick = 0, 0, nil, 0, 0, 0
 
@@ -2191,7 +2133,6 @@ task.spawn(function()
         pcall(function()
             local validKeys = {}
 
-            -- 1. 惡魔果實透視
             if Config.ESPFruit then
                 for _, obj in ipairs(Workspace:GetDescendants()) do
                     if (obj:IsA("Tool") or obj:IsA("Model")) and (obj.Name:find("Fruit") or obj:GetAttribute("OriginalName")) then
@@ -2207,7 +2148,6 @@ task.spawn(function()
                 end
             end
 
-            -- 2. 寶箱透視
             if Config.ESPChest then
                 for _, chest in ipairs(CollectionService:GetTagged("_ChestTagged")) do
                     if chest and chest:IsA("BasePart") and not chest:GetAttribute("IsDisabled") and chest.Transparency < 1 then
@@ -2218,7 +2158,6 @@ task.spawn(function()
                 end
             end
 
-            -- 3. 玩家透視
             if Config.ESPPlayer then
                 for _, plr in ipairs(Players:GetPlayers()) do
                     if plr ~= LocalPlayer and plr.Character then
@@ -2232,7 +2171,6 @@ task.spawn(function()
                 end
             end
 
-            -- 4. 海島與特殊島嶼透視
             if Config.ESPIsland then
                 local lf = WorldOrigin:FindFirstChild("Locations")
                 if lf then
@@ -2240,8 +2178,7 @@ task.spawn(function()
                         if loc:IsA("BasePart") then
                             local k = "Isl_" .. loc.Name
                             validKeys[k] = true
-                            local cn = IslandCN[loc.Name] or loc.Name
-                            UpsertBillboardESP(k, loc, "🏝 " .. cn, Color3.fromRGB(130, 255, 175))
+                            UpsertBillboardESP(k, loc, "🏝 " .. (IslandNames[loc.Name] or loc.Name), Color3.fromRGB(130, 255, 175))
                         end
                     end
                 end
@@ -2249,7 +2186,6 @@ task.spawn(function()
 
             PruneStaleESP(validKeys)
 
-            -- 屬性加點 / 存果 / 釣魚 / 見聞色 / 種族技能
             if Config.AutoStats then
                 local data = LocalPlayer:FindFirstChild("Data")
                 local pts = data and data:FindFirstChild("Points")
@@ -2308,7 +2244,6 @@ task.spawn(function()
     end
 end)
 
---// 水上行走與無限跳躍
 table.insert(State.Connections, UserInputService.JumpRequest:Connect(function()
     if Config.InfiniteJump and LocalPlayer.Character then
         local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -2323,7 +2258,6 @@ table.insert(State.Connections, RunService.Stepped:Connect(function()
     end
 end))
 
---// 定時抽果與防掛機
 task.spawn(function()
     while State.Running do
         if Config.AutoRandomFruit then
@@ -2337,13 +2271,13 @@ table.insert(State.Connections, LocalPlayer.Idled:Connect(function()
     pcall(function() VirtualUser:CaptureController() VirtualUser:ClickButton2(Vector2.new()) end)
 end))
 
---// 清理函數
 _G.KANLINNIA_CLEANUP = function()
     State.Running = false
     StopBoatNavigation()
     StopTween()
     for _, conn in ipairs(State.Connections) do pcall(function() conn:Disconnect() end) end
-    if UI and UI.ScreenGui then pcall(function() UI.ScreenGui:Destroy() end) end
+    if ESPContainer then pcall(function() ESPContainer:Destroy() end) end
+    pcall(function() Rayfield:Destroy() end)
 end
 
-UI:Notify(SCRIPT_NAME, "V3.00 Liquid Glass 液態玻璃重構版載入完成！左上角膠囊已徹底移除。", 5)
+Notify(SCRIPT_NAME, "V3.10 已改回 Rayfield Gen2 並完成全部功能修復！", 4)
