@@ -5,7 +5,7 @@ if _G.KANLINNIA_CLEANUP then
     task.wait(0.15)
 end
 
-local SCRIPT_VERSION = "V3.22"
+local SCRIPT_VERSION = "V3.23"
 local SCRIPT_TITLE = "KANLINNIA hubX 喜蝦 " .. SCRIPT_VERSION
 
 local Players = game:GetService("Players")
@@ -123,7 +123,7 @@ local Config = {
     SkillX = true,
     SkillC = true,
     AutoHaki = true,
-    AutoKen = false,
+    AutoKen = true,
     AutoRaceSkillT = false,
     AutoSafeMode = false,
     SafeHealthPct = 30,
@@ -204,7 +204,7 @@ local Window = Rayfield:CreateWindow({
     configuration = {
         enabled = true,
         folderName = "KANLINNIA_HubX",
-        fileName = "Config_V322"
+        fileName = "Config_V323"
     }
 })
 
@@ -450,7 +450,7 @@ local function StopAllAutomation()
     local keepOn = {
         AutoPunch = true, FastAttack = true, AutoSkill = true,
         SkillZ = true, SkillX = true, SkillC = true,
-        AutoHaki = true, BringMob = true, AutoBuyBait = true
+        AutoHaki = true, AutoKen = true, BringMob = true, AutoBuyBait = true
     }
     for k, v in pairs(Config) do
         if type(v) == "boolean" and not keepOn[k] then
@@ -1171,7 +1171,6 @@ local QuestDatabase = {
     { min = 1450, max = 1499, quest = "ForgottenQuest", idx = 2, mob = "Water Fighter", npc = CFrame.new(-3054.44, 235.54, -10142.81), spawn = CFrame.new(-3352, 285, -10534) },
     { min = 1500, max = 1524, quest = "PiratePortQuest", idx = 1, mob = "Pirate Millionaire", npc = CFrame.new(-290.07, 42.90, 5581.58), spawn = CFrame.new(-245, 47, 5584) },
     { min = 1525, max = 1574, quest = "PiratePortQuest", idx = 2, mob = "Pistol Billionaire", npc = CFrame.new(-290.07, 42.90, 5581.58), spawn = CFrame.new(-187, 86, 6013) },
-    -- 九頭蛇島區間（同時涵蓋舊版 DragonCrew/VenomCrew 與新版 Hydra Enforcer / Venomous Assailant，避免跨 NPC 拉扯）
     {
         min = 1575, max = 1599, quest = "DragonCrewQuest", idx = 1,
         mob = "Dragon Crew Warrior",
@@ -1874,8 +1873,8 @@ State.ToggleControls["AutoHaki"] = Tabs.Misc:CreateToggle({
 })
 
 State.ToggleControls["AutoKen"] = Tabs.Misc:CreateToggle({
-    name = "自動開啟見聞色霸氣",
-    default = false,
+    name = "自動開啟見聞色霸氣 (Ken)",
+    default = true,
     flag = "AutoKen",
     callback = function(v) Config.AutoKen = v end
 })
@@ -2151,7 +2150,6 @@ task.spawn(function()
                     return
                 end
 
-                -- 尋找目標怪物（支援九頭蛇島等多名稱相容，不再因單一名字對不上而空跑）
                 local target = FindEnemyByNames(mobList)
                 if target then
                     if Config.AutoFarmMastery then
@@ -2354,9 +2352,22 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
 end))
 
 --// ==========================================
---// ESP 透視、全自動釣魚與輔助迴圈
+--// ESP 透視、自動見聞色、全自動釣魚與輔助迴圈
 --// ==========================================
 local lastFishCastTick, lastBaitBuyTick, lastBobberY, lastKenTick, lastRaceTTick, lastV4YTick = 0, 0, nil, 0, 0, 0
+
+local function IsKenActive(char)
+    if not char then return false end
+    if char:FindFirstChild("Highlight") or char:FindFirstChild("Ken") or char:FindFirstChild("Observation") then
+        return true
+    end
+    for _, obj in ipairs(char:GetChildren()) do
+        if obj:IsA("Highlight") or obj.Name:lower():find("ken") then
+            return true
+        end
+    end
+    return false
+end
 
 task.spawn(function()
     while State.Running do
@@ -2422,10 +2433,16 @@ task.spawn(function()
                 if pts and pts.Value > 0 then SafeInvoke("AddPoint", Config.SelectedStat, math.min(pts.Value, 3)) end
             end
             if Config.AutoStoreFruit then StoreAllBackpackFruits() end
-            if Config.AutoKen and CommE and LocalPlayer.Character and not LocalPlayer.Character:FindFirstChild("Highlight") and (tick() - lastKenTick >= 2.5) then
+
+            -- 自動開啟見聞色霸氣（雙重 Remote + E 鍵觸發）
+            if Config.AutoKen and LocalPlayer.Character and not IsKenActive(LocalPlayer.Character) and (tick() - lastKenTick >= 2.2) then
                 lastKenTick = tick()
-                pcall(function() CommE:FireServer("Ken", true) end)
+                if CommE then
+                    pcall(function() CommE:FireServer("Ken", true) end)
+                end
+                PressKey(Enum.KeyCode.E, 0x45)
             end
+
             if Config.AutoRaceSkillT and (tick() - lastRaceTTick >= 3.0) then
                 lastRaceTTick = tick()
                 PressKey(Enum.KeyCode.T, 0x54)
@@ -2515,4 +2532,4 @@ _G.KANLINNIA_CLEANUP = function()
     pcall(function() Rayfield:Destroy() end)
 end
 
-Notify(SCRIPT_TITLE, "V3.22 已修復九頭蛇島 1625 級附近跨 NPC 來回拉扯問題！", 4.5)
+Notify(SCRIPT_TITLE, "V3.23 已預設開啟並強化「自動開啟見聞色霸氣 (Ken)」！", 4.5)
