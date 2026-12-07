@@ -5,7 +5,7 @@ if _G.KANLINNIA_CLEANUP then
     task.wait(0.15)
 end
 
-local SCRIPT_VERSION = "V3.23"
+local SCRIPT_VERSION = "V3.24"
 local SCRIPT_TITLE = "KANLINNIA hubX 喜蝦 " .. SCRIPT_VERSION
 
 local Players = game:GetService("Players")
@@ -156,6 +156,7 @@ local Config = {
     BoatSpeed = 240,
     AutoSailSea = false,
     AutoFarmSea = false,
+    AutoVolcanoEvent = false,
     AutoMirageIsland = false,
     AutoCollectAzureEmber = false,
     SelectBait = "Basic Bait",
@@ -204,7 +205,7 @@ local Window = Rayfield:CreateWindow({
     configuration = {
         enabled = true,
         folderName = "KANLINNIA_HubX",
-        fileName = "Config_V323"
+        fileName = "Config_V324"
     }
 })
 
@@ -679,7 +680,7 @@ local function BringMobs(anchorEnemy, anchorCFrame)
     local anchorPos = anchorCFrame.Position
     for _, enemy in ipairs(EnemiesFolder:GetChildren()) do
         if enemy ~= anchorEnemy and enemy.Name == anchorEnemy.Name and IsAlive(enemy) then
-            if not table.find({ "Shark", "Piranha", "Terrorshark", "Sea Beast" }, enemy.Name) then
+            if not table.find({ "Shark", "Piranha", "Terrorshark", "Sea Beast", "Lava Golem" }, enemy.Name) then
                 local eHrp = GetModelPart(enemy)
                 if eHrp and (eHrp.Position - anchorPos).Magnitude <= radius then
                     eHrp.CanCollide = false
@@ -808,6 +809,70 @@ local function PerformCombatAttack(targetEnemy, overrideWeaponType, customYOffse
     end
 end
 
+--// 針對非 Humanoid 物件（如火山裂縫點）進行普攻與技能轟炸
+local function AttackDestructiblePart(targetPart, islandCenterY)
+    local char = LocalPlayer.Character
+    local hrp = GetHRP()
+    if not char or not hrp or not targetPart or not targetPart.Parent then return end
+
+    local tool = EquipWeapon()
+    if Config.AutoHaki and not char:FindFirstChild("HasBuso") and (tick() - lastHakiTick >= 2.5) then
+        lastHakiTick = tick()
+        SafeInvoke("Buso")
+    end
+
+    -- 安全高度鎖定：防止飛太高觸碰到火山口致命岩漿
+    local maxSafeY = (islandCenterY or targetPart.Position.Y) + 115
+    local desiredPos = targetPart.Position + Vector3.new(0, 3, 7)
+    if desiredPos.Y > maxSafeY then
+        desiredPos = Vector3.new(desiredPos.X, maxSafeY, desiredPos.Z)
+    end
+
+    TweenTo(CFrame.new(desiredPos, targetPart.Position))
+    if (hrp.Position - targetPart.Position).Magnitude > 35 then return end
+
+    hrp.CFrame = CFrame.new(hrp.Position, targetPart.Position)
+    if not tool then return end
+
+    local now = tick()
+    if now - lastAttackTick >= 0.12 then
+        lastAttackTick = now
+        pcall(function() tool:Activate() end)
+        local ctrl = State.GCCombatController
+        if ctrl then
+            pcall(function()
+                ctrl.hitboxMagnitude = 80
+                ctrl.timeToNextAttack = 0
+                ctrl.attacking = false
+                if type(ctrl.attack) == "function" then ctrl:attack() end
+            end)
+        end
+        if tool.ToolTip == "Blox Fruit" and tool:FindFirstChild("LeftClickRemote") then
+            fruitComboIdx = (fruitComboIdx % 4) + 1
+            pcall(function() tool.LeftClickRemote:FireServer((targetPart.Position - hrp.Position).Unit, fruitComboIdx) end)
+        else
+            pcall(function()
+                RegisterAttack:FireServer(0)
+                RegisterHit:FireServer(targetPart, {}, ResolveHitSessionID())
+            end)
+        end
+    end
+
+    if Config.AutoSkill and (now - lastSkillTick >= 0.7) then
+        lastSkillTick = now
+        local pool = {}
+        if Config.SkillZ then table.insert(pool, { Enum.KeyCode.Z, 0x5A }) end
+        if Config.SkillX then table.insert(pool, { Enum.KeyCode.X, 0x58 }) end
+        if Config.SkillC then table.insert(pool, { Enum.KeyCode.C, 0x43 }) end
+        if #pool > 0 then
+            skillRotateIdx = (skillRotateIdx % #pool) + 1
+            local chosen = pool[skillRotateIdx]
+            if Camera then pcall(function() Camera.CFrame = CFrame.new(Camera.CFrame.Position, targetPart.Position) end) end
+            PressKey(chosen[1], chosen[2])
+        end
+    end
+end
+
 --// ==========================================
 --// 防空船開走 + 貼水低空巡航駕船系統
 --// ==========================================
@@ -864,19 +929,7 @@ local lastBoatActionTick = 0
 local lastStuckCheckTick = 0
 local lastStuckCheckPos = nil
 
-local function RunAutoSailAndSeaFarm()
-    local seaTarget, yOff = FindAnySeaEventTarget()
-    if seaTarget then
-        StopBoatNavigation()
-        SetStatus("討伐海上事件：" .. seaTarget.Name)
-        PerformCombatAttack(seaTarget, nil, yOff)
-        return
-    end
-    if not Config.AutoSailSea then
-        StopBoatNavigation()
-        return
-    end
-
+local function SailDeepSeaForEvents(statusOverride)
     local hrp = GetHRP()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -885,7 +938,7 @@ local function RunAutoSailAndSeaFarm()
     local myBoat = FindMyOwnedBoat()
     if not myBoat then
         StopBoatNavigation()
-        SetStatus("前往港口購買船隻 (" .. Config.SelectBoat .. ")")
+        SetStatus(statusOverride or ("前往港口購買船隻 (" .. Config.SelectBoat .. ")"))
         local dealerPos = GetNearestBoatDealerCFrame()
         if GetDistance(dealerPos) > 22 then
             TweenTo(dealerPos)
@@ -930,14 +983,14 @@ local function RunAutoSailAndSeaFarm()
 
     StopTween()
     SetAntiGravity(false)
-    SetStatus("已坐穩駕駛座，貼水低空巡航中")
+    SetStatus(statusOverride or "已坐穩駕駛座，貼水低空巡航中")
 
     if not boatSteerConnection then
         lastStuckCheckTick = tick()
         lastStuckCheckPos = seat.Position
 
         boatSteerConnection = RunService.Heartbeat:Connect(function(dt)
-            if not Config.AutoSailSea or not State.Running then
+            if (not Config.AutoSailSea and not Config.AutoVolcanoEvent) or not State.Running then
                 StopBoatNavigation()
                 return
             end
@@ -993,6 +1046,155 @@ local function RunAutoSailAndSeaFarm()
             s.AssemblyAngularVelocity = Vector3.zero
             s.CFrame = CFrame.new(nextPos, nextPos + dir)
         end)
+    end
+end
+
+local function RunAutoSailAndSeaFarm()
+    local seaTarget, yOff = FindAnySeaEventTarget()
+    if seaTarget then
+        StopBoatNavigation()
+        SetStatus("討伐海上事件：" .. seaTarget.Name)
+        PerformCombatAttack(seaTarget, nil, yOff)
+        return
+    end
+    if not Config.AutoSailSea then
+        StopBoatNavigation()
+        return
+    end
+    SailDeepSeaForEvents()
+end
+
+--// ==========================================
+--// 全自動史前火山島事件（Prehistoric Island / Volcano Event）
+--// ==========================================
+local function FindPrehistoricIslandModel()
+    local lf = WorldOrigin:FindFirstChild("Locations")
+    if lf then
+        local loc = lf:FindFirstChild("Prehistoric Island")
+        if loc then return loc end
+    end
+    local mapFolder = Workspace:FindFirstChild("Map")
+    if mapFolder and mapFolder:FindFirstChild("Prehistoric Island") then
+        return mapFolder:FindFirstChild("Prehistoric Island")
+    end
+    for _, obj in ipairs(Workspace:GetChildren()) do
+        if obj.Name == "Prehistoric Island" then return obj end
+    end
+    return nil
+end
+
+local lastVolcanoInteractTick = 0
+
+local function RunAutoVolcanoEvent()
+    if not Sea3 then
+        SetToggleState("AutoVolcanoEvent", false)
+        Notify(SCRIPT_TITLE, "史前火山島事件僅在第三海生成！", 3)
+        return
+    end
+
+    local island = FindPrehistoricIslandModel()
+    if not island then
+        SetStatus("火山事件：駕船巡航尋找史前火山島中...")
+        SailDeepSeaForEvents("火山事件：駕船巡航尋找史前火山島中...")
+        return
+    end
+
+    StopBoatNavigation()
+    local islandPart = GetModelPart(island)
+    local islandPos = islandPart and islandPart.Position or Vector3.new(0, 50, 0)
+    local islandBaseY = islandPos.Y
+
+    -- 1. 優先拾取地上的恐龍骨頭 (Dinosaur Bones) 與 龍蛋 (Dragon Egg)
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("BasePart") or obj:IsA("Model") then
+            local n = obj.Name:lower()
+            if n:find("dinosaurbone") or n:find("dinobone") or n == "bone" or n:find("dragonegg") then
+                local p = GetModelPart(obj)
+                if p and (p.Position - islandPos).Magnitude <= 850 then
+                    SetStatus("火山事件：拾取獎勵 (" .. obj.Name .. ")")
+                    TweenTo(p.CFrame * CFrame.new(0, 3, 0))
+                    if GetDistance(p.CFrame) <= 22 then
+                        TouchPart(p)
+                        InteractNearby(35)
+                    end
+                    return
+                end
+            end
+        end
+    end
+
+    -- 2. 優先擊殺攻擊化石遺物的熔岩魔像 (Lava Golem)
+    for _, enemy in ipairs(EnemiesFolder:GetChildren()) do
+        if IsAlive(enemy) then
+            local n = enemy.Name:lower()
+            if n:find("lava golem") or n:find("magma golem") or n:find("golem") then
+                local ePart = GetModelPart(enemy)
+                if ePart and (ePart.Position - islandPos).Magnitude <= 900 then
+                    SetStatus("火山事件：擊殺熔岩魔像保護遺物")
+                    PerformCombatAttack(enemy, nil, 4)
+                    return
+                end
+            end
+        end
+    end
+
+    -- 3. 尋找火山裂縫 / 橘色熔岩壓力點進行破壞降壓
+    local bestCrackPart = nil
+    local minCrackDist = math.huge
+    local hrp = GetHRP()
+    for _, obj in ipairs(island:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            local n = obj.Name:lower()
+            local isCrack = n:find("crack") or n:find("lava") or n:find("vent") or n:find("weak") or n:find("spot")
+            local hasOrangeEffect = false
+            for _, ch in ipairs(obj:GetChildren()) do
+                if ch:IsA("ParticleEmitter") or ch:IsA("PointLight") or ch:IsA("Fire") then
+                    hasOrangeEffect = true
+                    break
+                end
+            end
+            if (isCrack or hasOrangeEffect) and obj.Transparency < 1 and obj.Size.Magnitude < 65 then
+                -- 排除火山頂部致命岩漿池
+                if obj.Position.Y <= islandBaseY + 125 then
+                    local d = hrp and (obj.Position - hrp.Position).Magnitude or 0
+                    if d < minCrackDist then
+                        minCrackDist = d
+                        bestCrackPart = obj
+                    end
+                end
+            end
+        end
+    end
+
+    if bestCrackPart then
+        SetStatus("火山事件：破壞火山裂縫降低壓力")
+        AttackDestructiblePart(bestCrackPart, islandBaseY)
+        return
+    end
+
+    -- 4. 若尚未啟動事件，前往互動 Fossil Ancient Relic 啟動火山事件
+    local relicPart = nil
+    for _, obj in ipairs(island:GetDescendants()) do
+        if obj.Name:lower():find("relic") or obj.Name:lower():find("fossil") then
+            local p = GetModelPart(obj)
+            if p then relicPart = p break end
+        end
+    end
+
+    local targetCF = relicPart and (relicPart.CFrame * CFrame.new(0, 4, 0)) or CFrame.new(islandPos + Vector3.new(0, 35, 0))
+    if GetDistance(targetCF) > 18 then
+        SetStatus("火山事件：飛往化石古代遺物")
+        TweenTo(targetCF)
+    else
+        StopTween()
+        SetAntiGravity(true)
+        SetStatus("火山事件：啟動化石遺物 / 待機防守中")
+        if tick() - lastVolcanoInteractTick >= 1.5 then
+            lastVolcanoInteractTick = tick()
+            if relicPart then TouchPart(relicPart) end
+            InteractNearby(45)
+            ClickDialogueOptionIfVisible()
+        end
     end
 end
 
@@ -1062,7 +1264,7 @@ local function PruneStaleESP(validKeys)
 end
 
 --// ==========================================
---// 任務與島嶼資料表（含九頭蛇島防 NPC 拉扯修復）
+--// 任務與島嶼資料表
 --// ==========================================
 local function GetActiveQuestText()
     local mainGui = PlayerGui:FindFirstChild("Main")
@@ -1282,7 +1484,8 @@ local IslandNames = {
     ["Forgotten Island"] = "被遺忘的島嶼", ["Port Town"] = "港口小鎮", ["Hydra Island"] = "九頭蛇島",
     ["Dragon Dojo"] = "龍族道場", ["Great Tree"] = "巨樹島", ["Floating Turtle"] = "浮龜島",
     ["Castle on the Sea"] = "海上城堡", ["Haunted Castle"] = "鬧鬼城堡", ["Cake Loaf"] = "蛋糕島",
-    ["Tiki Outpost"] = "提基前哨站", ["Submerged Island"] = "第三海海底城 (潛水艇)", ["Temple of Time"] = "時間神殿 (V4)"
+    ["Tiki Outpost"] = "提基前哨站", ["Submerged Island"] = "第三海海底城 (潛水艇)", ["Temple of Time"] = "時間神殿 (V4)",
+    ["Prehistoric Island"] = "史前火山島 (火山事件)", ["Mirage Island"] = "海市蜃樓島"
 }
 
 --// ==========================================
@@ -1547,7 +1750,7 @@ State.ToggleControls["AutoRainbowHaki"] = Tabs.RaidPrep:CreateToggle({
     end
 })
 
---// 分頁 3：駕船出海 / 釣魚
+--// 分頁 3：駕船出海 / 釣魚 / 火山事件
 Tabs.Sea:CreateDropdown({
     name = "選擇自動購買船隻",
     options = {
@@ -1585,6 +1788,16 @@ State.ToggleControls["AutoFarmSea"] = Tabs.Sea:CreateToggle({
     callback = function(v)
         Config.AutoFarmSea = v
         if not v then StopTween() end
+    end
+})
+
+State.ToggleControls["AutoVolcanoEvent"] = Tabs.Sea:CreateToggle({
+    name = "🌋 全自動史前火山島事件 (巡航找島+啟動遺物+清魔像/打裂縫+撿骨頭龍蛋)",
+    default = false,
+    flag = "AutoVolcanoEvent",
+    callback = function(v)
+        Config.AutoVolcanoEvent = v
+        if not v then StopBoatNavigation() StopTween() end
     end
 })
 
@@ -1773,7 +1986,7 @@ State.ToggleControls["ESPPlayer"] = Tabs.StatsFruit:CreateToggle({
 })
 
 State.ToggleControls["ESPIsland"] = Tabs.StatsFruit:CreateToggle({
-    name = "海島與特殊島嶼透視 (含海市蜃樓/狐狸島)",
+    name = "海島與特殊島嶼透視 (含史前火山島/海市蜃樓)",
     default = false,
     flag = "ESPIsland",
     callback = function(v) Config.ESPIsland = v end
@@ -1906,630 +2119,4 @@ Tabs.Misc:CreateSlider({
 })
 
 State.ToggleControls["WaterWalk"] = Tabs.Misc:CreateToggle({
-    name = "水上行走 (Water Walk - 雙重防落水踏板)",
-    default = false,
-    flag = "WaterWalk",
-    callback = function(v)
-        Config.WaterWalk = v
-        if not v then
-            local pad = Workspace:FindFirstChild("KANLINNIA_WaterPad")
-            if pad then pad:Destroy() end
-            for _, obj in ipairs(Workspace:GetDescendants()) do
-                if obj:IsA("BasePart") and obj.Name == "WaterBase-Plane" then
-                    obj.CanCollide = false
-                end
-            end
-        end
-    end
-})
-
-State.ToggleControls["InfiniteJump"] = Tabs.Misc:CreateToggle({
-    name = "空中無限跳 (Infinite Jump)",
-    default = false,
-    flag = "InfiniteJump",
-    callback = function(v) Config.InfiniteJump = v end
-})
-
-Tabs.Misc:CreateSlider({
-    name = "飛行移動速度",
-    min = 80,
-    max = 450,
-    default = 300,
-    flag = "TweenSpeed",
-    callback = function(v) Config.TweenSpeed = v end
-})
-
-Tabs.Misc:CreateButton({
-    name = "移除霧氣與雨天特效",
-    callback = function()
-        Lighting.FogEnd = 100000
-        local rain = Lighting:FindFirstChild("RainCorrection")
-        if rain then rain.Enabled = false end
-    end
-})
-
---// ==========================================
---// 主自動化迴圈
---// ==========================================
-local patrolIdx, lastQuestAcceptTick, lastPrepTick = 1, 0, 0
-
-task.spawn(function()
-    while State.Running do
-        local ok, err = pcall(function()
-            if CheckAndHandleSafeMode() then return end
-            if Config.AutoSailSea or Config.AutoFarmSea then RunAutoSailAndSeaFarm() return end
-
-            if Config.AutoRaid then
-                if Sea1 then SetToggleState("AutoRaid", false) return end
-                local hrp = GetHRP()
-                if not hrp then return end
-                local lf = WorldOrigin:FindFirstChild("Locations")
-                if lf then
-                    for i = 1, 5 do
-                        local isl = lf:FindFirstChild("Island " .. i)
-                        if isl and (isl.Position - hrp.Position).Magnitude < 4500 then
-                            SetStatus("覺醒副本：清怪推進中")
-                            local near, minD = nil, math.huge
-                            for _, e in ipairs(EnemiesFolder:GetChildren()) do
-                                if IsAlive(e) then
-                                    local p = GetModelPart(e)
-                                    if p and (p.Position - hrp.Position).Magnitude < minD then
-                                        minD = (p.Position - hrp.Position).Magnitude
-                                        near = e
-                                    end
-                                end
-                            end
-                            if near then PerformCombatAttack(near) return end
-                            if (isl.Position - hrp.Position).Magnitude > 140 then TweenTo(isl.CFrame * CFrame.new(0, 75, 0)) return end
-                        end
-                    end
-                end
-                local sciCFrame = Sea2 and CFrame.new(-6438.73, 250.64, -4501.50) or CFrame.new(-5017.40, 314.84, -2823.01)
-                if not HasItem("Microchip") and not HasItem("Chip") then
-                    SetStatus("覺醒副本：飛向科學家購買晶片")
-                    if GetDistance(sciCFrame) > 35 then TweenTo(sciCFrame) return end
-                    if tick() - lastPrepTick >= 1.8 then
-                        lastPrepTick = tick()
-                        SafeInvoke("RaidsNpc", "Select", Config.SelectChip)
-                        SafeInvoke("RaidsNpc", "Buy", Config.SelectChip)
-                    end
-                    return
-                end
-                SetStatus("覺醒副本：進入傳送艙啟動按鈕")
-                local padPart = nil
-                for _, obj in ipairs(Workspace:GetDescendants()) do
-                    if obj:IsA("BasePart") and (obj.Position - sciCFrame.Position).Magnitude <= 160 then
-                        if obj.Name == "Pad" or obj.Name == "RaidPad" or obj.Name == "TeleportPad" or (obj.BrickColor == BrickColor.new("Lime green") and obj.Size.Y < 3) then
-                            padPart = obj
-                            break
-                        end
-                    end
-                end
-                local standCF = padPart and (padPart.CFrame * CFrame.new(0, 3.5, 0)) or sciCFrame
-                if GetDistance(standCF) > 10 then
-                    TweenTo(standCF)
-                else
-                    StopTween()
-                    SetAntiGravity(true)
-                    hrp.CFrame = standCF
-                    if tick() - lastPrepTick >= 1.0 then
-                        lastPrepTick = tick()
-                        SafeInvoke("RaidsNpc", "Start")
-                        InteractNearby(180)
-                    end
-                end
-                return
-            end
-
-            if Config.AutoDragonDojo then
-                if not Sea3 then SetToggleState("AutoDragonDojo", false) return end
-                for _, obj in ipairs(Workspace:GetDescendants()) do
-                    if obj:IsA("BasePart") and (obj.Name == "BlazeEmber" or obj.Name == "DragonRibbon") and GetDistance(obj.CFrame) <= 2500 then
-                        TweenTo(obj.CFrame)
-                        if GetDistance(obj.CFrame) <= 22 then TouchPart(obj) end
-                        return
-                    end
-                end
-                local dojoPos = CFrame.new(5863.45, 1208.35, 872.60)
-                if not GetActiveQuestText() and GetDistance(dojoPos) > 16 then
-                    TweenTo(dojoPos)
-                    return
-                elseif not GetActiveQuestText() then
-                    StopTween()
-                    if tick() - lastPrepTick >= 1.5 then
-                        lastPrepTick = tick()
-                        InteractNearby(45)
-                        ClickDialogueOptionIfVisible()
-                        SafeInvoke("DragonDojo", "RequestQuest")
-                        SafeInvoke("DojoTrainer", "RequestQuest")
-                    end
-                end
-                local mob = FindEnemyByNames({ "Dragon Crew Warrior", "Dragon Crew Archer", "Hydra Enforcer", "Venomous Assailant" })
-                if mob then PerformCombatAttack(mob) else TweenTo(CFrame.new(6709, 52, -1139)) end
-                return
-            end
-
-            if Config.AutoRainbowHaki then
-                if not Sea3 then SetToggleState("AutoRainbowHaki", false) return end
-                if not GetActiveQuestText() then
-                    local hp = CFrame.new(-11892.07, 930.57, -8760.15)
-                    if GetDistance(hp) > 16 then TweenTo(hp) return end
-                    StopTween()
-                    if tick() - lastPrepTick >= 1.5 then
-                        lastPrepTick = tick()
-                        InteractNearby(45)
-                        ClickDialogueOptionIfVisible()
-                        SafeInvoke("HornedMan", "Bet")
-                    end
-                    return
-                end
-                local boss = FindEnemyByNames({ "Stone", "Island Empress", "Kilo Admiral", "Captain Elephant", "Beautiful Pirate" })
-                if boss then PerformCombatAttack(boss) end
-                return
-            end
-
-            if Config.AutoRaceV2 and Sea2 then
-                local f1, f2, f3 = HasItem("Flower 1"), HasItem("Flower 2"), HasItem("Flower 3")
-                local alc = CFrame.new(-2779.83, 72.96, -3574.02)
-                if f1 and f2 and f3 then
-                    if GetDistance(alc) > 16 then TweenTo(alc) else SafeInvoke("Alchemist", "3") end
-                    return
-                end
-                if not f1 or not f2 then
-                    for _, obj in ipairs(Workspace:GetDescendants()) do
-                        if (obj.Name == "Flower1" and not f1) or (obj.Name == "Flower2" and not f2) then
-                            local p = GetModelPart(obj)
-                            if p and p.Transparency < 1 then
-                                TweenTo(p.CFrame)
-                                if GetDistance(p.CFrame) <= 20 then TouchPart(p) end
-                                return
-                            end
-                        end
-                    end
-                end
-                if not f3 then
-                    local sm = FindEnemyByNames({ "Swan Pirate" })
-                    if sm then PerformCombatAttack(sm) else TweenTo(CFrame.new(1068, 137, 1322)) end
-                    return
-                end
-                if GetDistance(alc) > 16 then TweenTo(alc) else SafeInvoke("Alchemist", "2") end
-                return
-            end
-
-            if Config.AutoRaceV3 and Sea2 then
-                local aro = CFrame.new(-1981.14, 123.38, -76.54)
-                if GetDistance(aro) > 16 then TweenTo(aro) else SafeInvoke("Wenlocktoad", "2") SafeInvoke("Wenlocktoad", "3") end
-                return
-            end
-
-            if Config.AutoFactory and Sea2 then
-                local core = FindEnemyByNames({ "Core" })
-                if core then PerformCombatAttack(core) else TweenTo(CFrame.new(448.46, 199.35, -441.38)) end
-                return
-            end
-
-            if Config.AutoFarmLevel then
-                local q = GetCurrentQuestData()
-                local mobList = q.mobs or { q.mob }
-                local qKey = q.quest .. "_" .. tostring(q.idx)
-                SetStatus("自動農等：" .. q.mob)
-
-                if State.LastQuestKey ~= qKey then
-                    State.LastQuestKey = qKey
-                    State.QuestTryCount = 0
-                end
-
-                local activeText = GetActiveQuestText()
-                local valid = false
-                if activeText then
-                    for _, mName in ipairs(mobList) do
-                        if string.find(activeText, mName, 1, true) then
-                            valid = true
-                            break
-                        end
-                    end
-                end
-
-                if valid then
-                    State.QuestTryCount = 0
-                elseif State.QuestTryCount < 3 then
-                    if activeText and not valid then SafeInvoke("AbandonQuest") end
-                    if GetDistance(q.npc) > 14 then
-                        TweenTo(q.npc * CFrame.new(0, 3, 0))
-                    else
-                        StopTween()
-                        SetAntiGravity(true)
-                        if tick() - lastQuestAcceptTick >= 1.2 then
-                            lastQuestAcceptTick = tick()
-                            State.QuestTryCount += 1
-                            InteractNearby(35)
-                            ClickDialogueOptionIfVisible()
-                            SafeInvoke("StartQuest", q.quest, q.idx)
-                        end
-                    end
-                    return
-                end
-
-                local target = FindEnemyByNames(mobList)
-                if target then
-                    if Config.AutoFarmMastery then
-                        local hum = target:FindFirstChildOfClass("Humanoid")
-                        if hum and hum.MaxHealth > 0 and (hum.Health / hum.MaxHealth * 100) <= Config.MasteryHealthPct then
-                            PerformCombatAttack(target, "Blox Fruit")
-                            return
-                        end
-                    end
-                    PerformCombatAttack(target)
-                else
-                    local spawns = GetSpawnPoints(mobList, q.spawn)
-                    if #spawns > 0 then
-                        if patrolIdx > #spawns then patrolIdx = 1 end
-                        local nextPt = spawns[patrolIdx] * CFrame.new(0, 12, 0)
-                        TweenTo(nextPt)
-                        if GetDistance(nextPt) < 30 then
-                            patrolIdx += 1
-                            if patrolIdx > #spawns then
-                                patrolIdx = 1
-                            end
-                        end
-                    end
-                end
-                return
-            end
-
-            if Config.AutoFarmNearest then
-                local hrp = GetHRP()
-                if hrp then
-                    local near, minD = nil, math.huge
-                    for _, e in ipairs(EnemiesFolder:GetChildren()) do
-                        if IsAlive(e) then
-                            local p = GetModelPart(e)
-                            if p and (p.Position - hrp.Position).Magnitude < minD then
-                                minD = (p.Position - hrp.Position).Magnitude
-                                near = e
-                            end
-                        end
-                    end
-                    if near then PerformCombatAttack(near) end
-                end
-                return
-            end
-
-            if Config.AutoAttackBoss and Config.ChooseBoss ~= "" and Config.ChooseBoss ~= "目前無已載入 Boss" then
-                local boss = FindEnemyByNames({ Config.ChooseBoss })
-                if boss then PerformCombatAttack(boss) end
-                return
-            end
-
-            if Config.AutoAttackAllBoss then
-                for _, e in ipairs(EnemiesFolder:GetChildren()) do
-                    if IsAlive(e) and e:GetAttribute("IsBoss") then PerformCombatAttack(e) return end
-                end
-                return
-            end
-
-            if Config.AutoFarmMaterial and Config.ChooseMaterial ~= "" then
-                local mat = MaterialTable[Config.ChooseMaterial]
-                if mat then
-                    local mob = FindEnemyByNames(mat.mobs)
-                    if mob then PerformCombatAttack(mob) elseif mat.pos then TweenTo(mat.pos) end
-                end
-                return
-            end
-
-            if Config.AutoFarmBones then
-                local mob = FindEnemyByNames({ "Reborn Skeleton", "Living Zombie", "Demonic Soul", "Posessed Mummy" })
-                if mob then PerformCombatAttack(mob) else TweenTo(CFrame.new(-9506, 172, 6032)) end
-                return
-            end
-
-            if Config.AutoCakePrince then
-                local boss = FindEnemyByNames({ "Cake Prince", "Dough King" })
-                if boss then PerformCombatAttack(boss) return end
-                local mob = FindEnemyByNames({ "Cookie Crafter", "Cake Guard", "Baking Staff", "Head Baker" })
-                if mob then PerformCombatAttack(mob) else TweenTo(CFrame.new(-2091, 70, -12142)) end
-                return
-            end
-
-            if Config.AutoEliteHunter then
-                local elite = FindEnemyByNames({ "Diablo", "Deandre", "Urban" })
-                if elite then PerformCombatAttack(elite) elseif not GetActiveQuestText() then SafeInvoke("EliteHunter") end
-                return
-            end
-
-            if Config.AutoPiratesSea then
-                local pirate = FindEnemyByNames({
-                    "Galley Pirate", "Galley Captain", "Raider", "Mercenary", "Vampire", "Zombie",
-                    "Snow Trooper", "Winter Warrior", "Lab Subordinate", "Horned Warrior", "Magma Ninja",
-                    "Lava Pirate", "Ship Deckhand", "Ship Engineer", "Ship Steward", "Ship Officer",
-                    "Arctic Warrior", "Snow Lurker", "Sea Soldier", "Water Fighter"
-                }, 1800)
-                if pirate then PerformCombatAttack(pirate) else TweenTo(CFrame.new(-5543, 313, -2964)) end
-                return
-            end
-
-            if Config.AutoMirageIsland then
-                local targetPart = nil
-                local lf = WorldOrigin:FindFirstChild("Locations")
-                if lf then
-                    targetPart = lf:FindFirstChild("Mirage Island") or lf:FindFirstChild("Prehistoric Island")
-                end
-                if not targetPart then
-                    for _, obj in ipairs(Workspace:GetDescendants()) do
-                        if obj.Name == "Mirage Island" or obj.Name == "Prehistoric Island" then
-                            targetPart = GetModelPart(obj)
-                            if targetPart then break end
-                        end
-                    end
-                end
-                if targetPart then TweenTo(targetPart.CFrame * CFrame.new(0, 140, 0)) end
-                return
-            end
-
-            if Config.AutoCollectAzureEmber then
-                for _, obj in ipairs(Workspace:GetDescendants()) do
-                    if obj:IsA("BasePart") and (obj.Name == "AzureEmber" or obj.Name == "AttachedAzureEmber") then
-                        TweenTo(obj.CFrame)
-                        if GetDistance(obj.CFrame) <= 22 then TouchPart(obj) end
-                        return
-                    end
-                end
-                return
-            end
-
-            if Config.AutoFindFruit then
-                for _, obj in ipairs(Workspace:GetDescendants()) do
-                    if (obj:IsA("Tool") or obj:IsA("Model")) and (obj.Name:find("Fruit") or obj:GetAttribute("OriginalName")) then
-                        if not Players:GetPlayerFromCharacter(obj.Parent) and obj.Parent ~= LocalPlayer.Backpack then
-                            local p = GetModelPart(obj)
-                            if p then
-                                TweenTo(p.CFrame)
-                                if GetDistance(p.CFrame) <= 22 then TouchPart(p) end
-                                return
-                            end
-                        end
-                    end
-                end
-            end
-
-            if Config.AutoCollectChest then
-                local hrp = GetHRP()
-                if hrp then
-                    local best, minD = nil, math.huge
-                    for _, chest in ipairs(CollectionService:GetTagged("_ChestTagged")) do
-                        if chest and chest:IsA("BasePart") and not chest:GetAttribute("IsDisabled") and chest.Transparency < 1 then
-                            local d = (chest.Position - hrp.Position).Magnitude
-                            if d < minD then minD = d best = chest end
-                        end
-                    end
-                    if best then
-                        TweenTo(best.CFrame)
-                        if GetDistance(best.CFrame) <= 22 then TouchPart(best) end
-                        return
-                    end
-                end
-            end
-
-            SetStatus("待機中")
-        end)
-        task.wait(ok and 0.06 or 0.25)
-    end
-end)
-
---// ==========================================
---// 雙重防落水水上行走迴圈
---// ==========================================
-table.insert(State.Connections, RunService.Heartbeat:Connect(function()
-    if not Config.WaterWalk or not State.Running then return end
-    local hrp = GetHRP()
-    if not hrp then return end
-
-    local pad = Workspace:FindFirstChild("KANLINNIA_WaterPad")
-    if not pad then
-        pad = Instance.new("Part")
-        pad.Name = "KANLINNIA_WaterPad"
-        pad.Size = Vector3.new(26, 1.5, 26)
-        pad.Anchored = true
-        pad.CanCollide = true
-        pad.Transparency = 1
-        pad.Parent = Workspace
-    end
-
-    local waterY = 0
-    local mapFolder = Workspace:FindFirstChild("Map")
-    local wp = mapFolder and mapFolder:FindFirstChild("WaterBase-Plane")
-    if wp and wp:IsA("BasePart") then
-        wp.CanCollide = true
-        waterY = wp.Position.Y + (wp.Size.Y * 0.5)
-    end
-
-    if hrp.Position.Y >= waterY - 2 then
-        pad.CFrame = CFrame.new(hrp.Position.X, waterY - 0.75, hrp.Position.Z)
-    else
-        hrp.CFrame = CFrame.new(hrp.Position.X, waterY + 3.5, hrp.Position.Z)
-        pad.CFrame = CFrame.new(hrp.Position.X, waterY - 0.75, hrp.Position.Z)
-    end
-end))
-
---// ==========================================
---// ESP 透視、自動見聞色、全自動釣魚與輔助迴圈
---// ==========================================
-local lastFishCastTick, lastBaitBuyTick, lastBobberY, lastKenTick, lastRaceTTick, lastV4YTick = 0, 0, nil, 0, 0, 0
-
-local function IsKenActive(char)
-    if not char then return false end
-    if char:FindFirstChild("Highlight") or char:FindFirstChild("Ken") or char:FindFirstChild("Observation") then
-        return true
-    end
-    for _, obj in ipairs(char:GetChildren()) do
-        if obj:IsA("Highlight") or obj.Name:lower():find("ken") then
-            return true
-        end
-    end
-    return false
-end
-
-task.spawn(function()
-    while State.Running do
-        pcall(function()
-            local validKeys = {}
-
-            if Config.ESPFruit then
-                for _, obj in ipairs(Workspace:GetDescendants()) do
-                    if (obj:IsA("Tool") or obj:IsA("Model")) and (obj.Name:find("Fruit") or obj:GetAttribute("OriginalName")) then
-                        if not Players:GetPlayerFromCharacter(obj.Parent) and obj.Parent ~= LocalPlayer.Backpack then
-                            local part = GetModelPart(obj)
-                            if part then
-                                local k = "Fruit_" .. tostring(obj:GetDebugId())
-                                validKeys[k] = true
-                                UpsertBillboardESP(k, part, "🍎 " .. tostring(obj:GetAttribute("OriginalName") or obj.Name), Color3.fromRGB(255, 95, 95))
-                            end
-                        end
-                    end
-                end
-            end
-
-            if Config.ESPChest then
-                for _, chest in ipairs(CollectionService:GetTagged("_ChestTagged")) do
-                    if chest and chest:IsA("BasePart") and not chest:GetAttribute("IsDisabled") and chest.Transparency < 1 then
-                        local k = "Chest_" .. tostring(chest:GetDebugId())
-                        validKeys[k] = true
-                        UpsertBillboardESP(k, chest, "💰 寶箱", Color3.fromRGB(255, 215, 70))
-                    end
-                end
-            end
-
-            if Config.ESPPlayer then
-                for _, plr in ipairs(Players:GetPlayers()) do
-                    if plr ~= LocalPlayer and plr.Character then
-                        local pHrp = plr.Character:FindFirstChild("HumanoidRootPart")
-                        if pHrp then
-                            local k = "Plr_" .. tostring(plr.UserId)
-                            validKeys[k] = true
-                            UpsertBillboardESP(k, pHrp, "👤 " .. plr.DisplayName, Color3.fromRGB(95, 205, 255))
-                        end
-                    end
-                end
-            end
-
-            if Config.ESPIsland then
-                local lf = WorldOrigin:FindFirstChild("Locations")
-                if lf then
-                    for _, loc in ipairs(lf:GetChildren()) do
-                        if loc:IsA("BasePart") then
-                            local k = "Isl_" .. loc.Name
-                            validKeys[k] = true
-                            UpsertBillboardESP(k, loc, "🏝 " .. (IslandNames[loc.Name] or loc.Name), Color3.fromRGB(130, 255, 175))
-                        end
-                    end
-                end
-            end
-
-            PruneStaleESP(validKeys)
-
-            if Config.AutoStats then
-                local data = LocalPlayer:FindFirstChild("Data")
-                local pts = data and data:FindFirstChild("Points")
-                if pts and pts.Value > 0 then SafeInvoke("AddPoint", Config.SelectedStat, math.min(pts.Value, 3)) end
-            end
-            if Config.AutoStoreFruit then StoreAllBackpackFruits() end
-
-            -- 自動開啟見聞色霸氣（雙重 Remote + E 鍵觸發）
-            if Config.AutoKen and LocalPlayer.Character and not IsKenActive(LocalPlayer.Character) and (tick() - lastKenTick >= 2.2) then
-                lastKenTick = tick()
-                if CommE then
-                    pcall(function() CommE:FireServer("Ken", true) end)
-                end
-                PressKey(Enum.KeyCode.E, 0x45)
-            end
-
-            if Config.AutoRaceSkillT and (tick() - lastRaceTTick >= 3.0) then
-                lastRaceTTick = tick()
-                PressKey(Enum.KeyCode.T, 0x54)
-            end
-            if Config.AutoRaceV4Awaken and LocalPlayer.Character then
-                local re = LocalPlayer.Character:FindFirstChild("RaceEnergy")
-                local rt = LocalPlayer.Character:FindFirstChild("RaceTransformed")
-                if re and re.Value >= 1 and (not rt or not rt.Value) and (tick() - lastV4YTick >= 1.5) then
-                    lastV4YTick = tick()
-                    PressKey(Enum.KeyCode.Y, 0x59)
-                end
-            end
-
-            if Config.AutoFishing then
-                if Config.AutoBuyBait and (tick() - lastBaitBuyTick >= 15.0) then
-                    lastBaitBuyTick = tick()
-                    SafeInvoke("Fishing", "BuyBait", Config.SelectBait, 5)
-                end
-                local char = LocalPlayer.Character
-                local hum = char and char:FindFirstChildOfClass("Humanoid")
-                local tool = char and char:FindFirstChildWhichIsA("Tool")
-                if (not tool or not tool.Name:lower():find("rod")) and hum then
-                    for _, t in ipairs(LocalPlayer.Backpack:GetChildren()) do
-                        if t:IsA("Tool") and t.Name:lower():find("rod") then hum:EquipTool(t) tool = t break end
-                    end
-                end
-                if tool and tool.Name:lower():find("rod") then
-                    local bobber = tool:FindFirstChild("Bobber", true) or Workspace:FindFirstChild(LocalPlayer.Name .. "_Bobber") or Workspace:FindFirstChild("Bobber")
-                    if not bobber then
-                        lastBobberY = nil
-                        if tick() - lastFishCastTick >= 2.2 then
-                            lastFishCastTick = tick()
-                            pcall(function() tool:Activate() end)
-                            SafeInvoke("Fishing", "Cast")
-                        end
-                    else
-                        local bPart = GetModelPart(bobber)
-                        if bPart then
-                            local curY = bPart.Position.Y
-                            if (lastBobberY and (lastBobberY - curY) > 0.55) or (tick() - lastFishCastTick >= 12.0) then
-                                lastFishCastTick = tick()
-                                lastBobberY = nil
-                                pcall(function() tool:Activate() end)
-                                SafeInvoke("Fishing", "Reel")
-                            else
-                                lastBobberY = curY
-                            end
-                        end
-                    end
-                end
-            end
-        end)
-        task.wait(0.25)
-    end
-end)
-
-table.insert(State.Connections, UserInputService.JumpRequest:Connect(function()
-    if Config.InfiniteJump and LocalPlayer.Character then
-        local hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-        if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
-    end
-end))
-
-task.spawn(function()
-    while State.Running do
-        if Config.AutoRandomFruit then
-            pcall(function() SyncInvoke("Cousin", "Check") SyncInvoke("Cousin", "Buy") end)
-        end
-        task.wait(5.0)
-    end
-end)
-
-table.insert(State.Connections, LocalPlayer.Idled:Connect(function()
-    pcall(function() VirtualUser:CaptureController() VirtualUser:ClickButton2(Vector2.new()) end)
-end))
-
-_G.KANLINNIA_CLEANUP = function()
-    State.Running = false
-    State.IsHealing = false
-    StopBoatNavigation()
-    StopTween()
-    if Workspace:FindFirstChild("KANLINNIA_WaterPad") then
-        pcall(function() Workspace.KANLINNIA_WaterPad:Destroy() end)
-    end
-    for _, conn in ipairs(State.Connections) do pcall(function() conn:Disconnect() end) end
-    if ESPContainer then pcall(function() ESPContainer:Destroy() end) end
-    pcall(function() Rayfield:Destroy() end)
-end
-
-Notify(SCRIPT_TITLE, "V3.23 已預設開啟並強化「自動開啟見聞色霸氣 (Ken)」！", 4.5)
+    name = "水上行走 (Water Walk - 雙重防落水踏
