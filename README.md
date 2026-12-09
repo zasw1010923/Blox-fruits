@@ -5,7 +5,7 @@ if _G.KANLINNIA_CLEANUP then
     task.wait(0.15)
 end
 
-local SCRIPT_VERSION = "V3.24"
+local SCRIPT_VERSION = "V3.25"
 local SCRIPT_TITLE = "KANLINNIA hubX 喜蝦 " .. SCRIPT_VERSION
 
 local Players = game:GetService("Players")
@@ -129,6 +129,7 @@ local Config = {
     SafeHealthPct = 30,
     WaterWalk = false,
     InfiniteJump = false,
+    NoFogLoop = true,
 
     AutoFarmLevel = false,
     AutoFarmNearest = false,
@@ -205,7 +206,7 @@ local Window = Rayfield:CreateWindow({
     configuration = {
         enabled = true,
         folderName = "KANLINNIA_HubX",
-        fileName = "Config_V324"
+        fileName = "Config_V325"
     }
 })
 
@@ -290,6 +291,37 @@ end
 local function SetStatus(txt)
     State.StatusText = txt
 end
+
+--// ==========================================
+--// 完整去霧與視覺清理函數
+--// ==========================================
+local function ApplyNoFog()
+    pcall(function()
+        Lighting.FogEnd = 9e9
+        Lighting.FogStart = 9e9
+        for _, v in ipairs(Lighting:GetChildren()) do
+            if v:IsA("Atmosphere") then
+                v.Density = 0
+                v.Offset = 0
+                v.Glare = 0
+                v.Haze = 0
+            elseif v:IsA("BlurEffect") or v:IsA("ColorCorrectionEffect") or v:IsA("SunRaysEffect") then
+                if v.Name:lower():find("rain") or v.Name:lower():find("fog") or v.Name:lower():find("mist") or v.Name:lower():find("sea") then
+                    v.Enabled = false
+                end
+            end
+        end
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("BasePart") then
+                local n = obj.Name:lower()
+                if n == "fog" or n:find("fogplane") or n:find("mist") or n:find("sea_fog") then
+                    obj.Transparency = 1
+                end
+            end
+        end
+    end)
+end
+ApplyNoFog()
 
 --// ==========================================
 --// 基礎核心函數與互動觸發器
@@ -451,7 +483,8 @@ local function StopAllAutomation()
     local keepOn = {
         AutoPunch = true, FastAttack = true, AutoSkill = true,
         SkillZ = true, SkillX = true, SkillC = true,
-        AutoHaki = true, AutoKen = true, BringMob = true, AutoBuyBait = true
+        AutoHaki = true, AutoKen = true, BringMob = true,
+        AutoBuyBait = true, NoFogLoop = true
     }
     for k, v in pairs(Config) do
         if type(v) == "boolean" and not keepOn[k] then
@@ -599,6 +632,88 @@ local function TweenTo(targetCFrame, customSpeed)
         end
     end)
     tween:Play()
+end
+
+--// ==========================================
+--// 完整正常抽果系統 (自動飛往扭蛋 NPC + 雙重請求)
+--// ==========================================
+local function StoreAllBackpackFruits()
+    for _, box in ipairs({ LocalPlayer.Backpack, LocalPlayer.Character }) do
+        if box then
+            for _, item in ipairs(box:GetChildren()) do
+                if item:IsA("Tool") and (item.Name:find("Fruit") or item:GetAttribute("OriginalName")) then
+                    local rawName = item:GetAttribute("OriginalName") or item.Name:gsub(" Fruit", "")
+                    SafeInvoke("StoreFruit", rawName .. "-" .. rawName, item)
+                end
+            end
+        end
+    end
+end
+
+local isRollingFruit = false
+local function RollGachaFruit(silent)
+    if isRollingFruit then return end
+    isRollingFruit = true
+
+    local ok, err = pcall(function()
+        -- 各海域真實 Blox Fruit Gacha / Zioles 位置
+        local gachaPos = Sea3 and CFrame.new(-5058.77, 314.51, -3155.88)
+            or (Sea2 and CFrame.new(-429.54, 71.76, 1836.18)
+            or CFrame.new(-1448.0, 67.0, 11.0))
+
+        RunBackgroundAutoCalibration()
+        for npcName, pos in pairs(State.LearnedNPCs) do
+            local low = npcName:lower()
+            if low:find("gacha") or low:find("cousin") or low:find("zioles") then
+                gachaPos = CFrame.new(pos)
+                break
+            end
+        end
+
+        if GetDistance(gachaPos) > 18 then
+            if not silent then
+                Notify(SCRIPT_TITLE, "正在飛往扭蛋 NPC (Blox Fruit Gacha)...", 3)
+            end
+            local startWait = tick()
+            while GetDistance(gachaPos) > 18 and (tick() - startWait) < 10 and State.Running do
+                TweenTo(gachaPos * CFrame.new(0, 3, 2))
+                task.wait(0.2)
+            end
+        end
+
+        StopTween()
+        SetAntiGravity(true)
+        InteractNearby(40)
+        ClickDialogueOptionIfVisible()
+
+        -- 嘗試新版與舊版 Remote 參數
+        local _, res1 = SyncInvoke("Cousin", "Check")
+        local _, res2 = SyncInvoke("Cousin", "Buy")
+        local _, res3 = SyncInvoke("BloxFruitGacha", "Buy")
+
+        task.wait(0.25)
+        InteractNearby(40)
+        ClickDialogueOptionIfVisible()
+
+        if Config.AutoStoreFruit then
+            task.wait(0.4)
+            StoreAllBackpackFruits()
+        end
+
+        local finalReply = res2 or res3 or res1
+        if not silent then
+            if type(finalReply) == "string" and finalReply ~= "" then
+                Notify(SCRIPT_TITLE, "抽果實結果：" .. finalReply, 4.5)
+            else
+                Notify(SCRIPT_TITLE, "已與扭蛋 NPC 互動抽果（若無獲得果實代表仍在 2 小時冷卻或貝里不足）", 4.5)
+            end
+        end
+    end)
+
+    isRollingFruit = false
+    if not ok and not silent then
+        Notify(SCRIPT_TITLE, "抽果實執行異常：" .. tostring(err), 3)
+    end
 end
 
 --// ==========================================
@@ -809,7 +924,6 @@ local function PerformCombatAttack(targetEnemy, overrideWeaponType, customYOffse
     end
 end
 
---// 針對非 Humanoid 物件（如火山裂縫點）進行普攻與技能轟炸
 local function AttackDestructiblePart(targetPart, islandCenterY)
     local char = LocalPlayer.Character
     local hrp = GetHRP()
@@ -821,7 +935,6 @@ local function AttackDestructiblePart(targetPart, islandCenterY)
         SafeInvoke("Buso")
     end
 
-    -- 安全高度鎖定：防止飛太高觸碰到火山口致命岩漿
     local maxSafeY = (islandCenterY or targetPart.Position.Y) + 115
     local desiredPos = targetPart.Position + Vector3.new(0, 3, 7)
     if desiredPos.Y > maxSafeY then
@@ -1104,7 +1217,6 @@ local function RunAutoVolcanoEvent()
     local islandPos = islandPart and islandPart.Position or Vector3.new(0, 50, 0)
     local islandBaseY = islandPos.Y
 
-    -- 1. 優先拾取地上的恐龍骨頭 (Dinosaur Bones) 與 龍蛋 (Dragon Egg)
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if obj:IsA("BasePart") or obj:IsA("Model") then
             local n = obj.Name:lower()
@@ -1123,7 +1235,6 @@ local function RunAutoVolcanoEvent()
         end
     end
 
-    -- 2. 優先擊殺攻擊化石遺物的熔岩魔像 (Lava Golem)
     for _, enemy in ipairs(EnemiesFolder:GetChildren()) do
         if IsAlive(enemy) then
             local n = enemy.Name:lower()
@@ -1138,7 +1249,6 @@ local function RunAutoVolcanoEvent()
         end
     end
 
-    -- 3. 尋找火山裂縫 / 橘色熔岩壓力點進行破壞降壓
     local bestCrackPart = nil
     local minCrackDist = math.huge
     local hrp = GetHRP()
@@ -1154,7 +1264,6 @@ local function RunAutoVolcanoEvent()
                 end
             end
             if (isCrack or hasOrangeEffect) and obj.Transparency < 1 and obj.Size.Magnitude < 65 then
-                -- 排除火山頂部致命岩漿池
                 if obj.Position.Y <= islandBaseY + 125 then
                     local d = hrp and (obj.Position - hrp.Position).Magnitude or 0
                     if d < minCrackDist then
@@ -1172,7 +1281,6 @@ local function RunAutoVolcanoEvent()
         return
     end
 
-    -- 4. 若尚未啟動事件，前往互動 Fossil Ancient Relic 啟動火山事件
     local relicPart = nil
     for _, obj in ipairs(island:GetDescendants()) do
         if obj.Name:lower():find("relic") or obj.Name:lower():find("fossil") then
@@ -1264,13 +1372,17 @@ local function PruneStaleESP(validKeys)
 end
 
 --// ==========================================
---// 任務與島嶼資料表
+--// 精準任務與島嶼資料表 (涵蓋 1 ~ 2650+ 完整等級)
 --// ==========================================
 local function GetActiveQuestText()
     local mainGui = PlayerGui:FindFirstChild("Main")
     if not mainGui then return nil end
     local questFrame = mainGui:FindFirstChild("Quest")
     if questFrame and questFrame.Visible then
+        local titleLbl = questFrame:FindFirstChild("Container") and questFrame.Container:FindFirstChild("QuestTitle")
+        if titleLbl and titleLbl:IsA("TextLabel") and titleLbl.Text ~= "" then
+            return titleLbl.Text
+        end
         for _, desc in ipairs(questFrame:GetDescendants()) do
             if desc:IsA("TextLabel") and desc.Visible and desc.Text ~= "" and (desc.Text:find("/") or desc.Text:find("Defeat")) then
                 return desc.Text
@@ -1323,6 +1435,7 @@ local function GetSpawnPoints(mobNameList, fallbackCFrame)
 end
 
 local QuestDatabase = {
+    -- 第一海 (Lv.1 ~ 699)
     { min = 1, max = 9, quest = "BanditQuest1", idx = 1, mob = "Bandit", npc = CFrame.new(1059.99, 16.92, 1549.28), spawn = CFrame.new(1145, 17, 1634) },
     { min = 10, max = 14, quest = "JungleQuest", idx = 1, mob = "Monkey", npc = CFrame.new(-1598.08, 35.55, 153.37), spawn = CFrame.new(-1448, 67, 11) },
     { min = 15, max = 29, quest = "JungleQuest", idx = 2, mob = "Gorilla", npc = CFrame.new(-1598.08, 35.55, 153.37), spawn = CFrame.new(-1129, 40, -525) },
@@ -1349,10 +1462,12 @@ local QuestDatabase = {
     { min = 550, max = 624, quest = "SkyExp2Quest", idx = 2, mob = "Royal Soldier", npc = CFrame.new(-7906.81, 5634.66, -1411.99), spawn = CFrame.new(-7836, 5645, -1790) },
     { min = 625, max = 649, quest = "FountainQuest", idx = 1, mob = "Galley Pirate", npc = CFrame.new(5259.81, 37.35, 4050.02), spawn = CFrame.new(5551, 78, 3930) },
     { min = 650, max = 699, quest = "FountainQuest", idx = 2, mob = "Galley Captain", npc = CFrame.new(5259.81, 37.35, 4050.02), spawn = CFrame.new(5441, 78, 4950) },
+
+    -- 第二海 (Lv.700 ~ 1499)
     { min = 700, max = 724, quest = "Area1Quest", idx = 1, mob = "Raider", npc = CFrame.new(-429.54, 71.76, 1836.18), spawn = CFrame.new(-728, 52, 2345) },
     { min = 725, max = 774, quest = "Area1Quest", idx = 2, mob = "Mercenary", npc = CFrame.new(-429.54, 71.76, 1836.18), spawn = CFrame.new(-1004, 80, 1424) },
     { min = 775, max = 799, quest = "Area2Quest", idx = 1, mob = "Swan Pirate", npc = CFrame.new(638.43, 71.76, 918.28), spawn = CFrame.new(1068, 137, 1322) },
-    { min = 800, max = 874, quest = "Area2Quest", idx = 3, mob = "Factory Staff", npc = CFrame.new(632.69, 73.10, 918.66), spawn = CFrame.new(73, 81, -27) },
+    { min = 800, max = 874, quest = "Area2Quest", idx = 2, mob = "Factory Staff", npc = CFrame.new(638.43, 71.76, 918.28), spawn = CFrame.new(73, 81, -27) },
     { min = 875, max = 899, quest = "MarineQuest3", idx = 1, mob = "Marine Lieutenant", npc = CFrame.new(-2440.79, 71.71, -3216.06), spawn = CFrame.new(-2821, 75, -3070) },
     { min = 900, max = 949, quest = "MarineQuest3", idx = 2, mob = "Marine Captain", npc = CFrame.new(-2440.79, 71.71, -3216.06), spawn = CFrame.new(-1861, 80, -3254) },
     { min = 950, max = 974, quest = "ZombieQuest", idx = 1, mob = "Zombie", npc = CFrame.new(-5497.06, 47.59, -795.23), spawn = CFrame.new(-5657, 78, -928) },
@@ -1371,6 +1486,8 @@ local QuestDatabase = {
     { min = 1375, max = 1424, quest = "FrostQuest", idx = 2, mob = "Snow Lurker", npc = CFrame.new(5667.65, 26.79, -6486.08), spawn = CFrame.new(5407, 69, -6880) },
     { min = 1425, max = 1449, quest = "ForgottenQuest", idx = 1, mob = "Sea Soldier", npc = CFrame.new(-3054.44, 235.54, -10142.81), spawn = CFrame.new(-3028, 64, -9775) },
     { min = 1450, max = 1499, quest = "ForgottenQuest", idx = 2, mob = "Water Fighter", npc = CFrame.new(-3054.44, 235.54, -10142.81), spawn = CFrame.new(-3352, 285, -10534) },
+
+    -- 第三海 (Lv.1500 ~ 2650+)
     { min = 1500, max = 1524, quest = "PiratePortQuest", idx = 1, mob = "Pirate Millionaire", npc = CFrame.new(-290.07, 42.90, 5581.58), spawn = CFrame.new(-245, 47, 5584) },
     { min = 1525, max = 1574, quest = "PiratePortQuest", idx = 2, mob = "Pistol Billionaire", npc = CFrame.new(-290.07, 42.90, 5581.58), spawn = CFrame.new(-187, 86, 6013) },
     {
@@ -1444,7 +1561,12 @@ local function GetCurrentQuestData()
     end
     local selected = QuestDatabase[1]
     for _, entry in ipairs(QuestDatabase) do
-        if lv >= entry.min and lv <= entry.max then selected = entry break elseif lv > entry.max then selected = entry end
+        if lv >= entry.min and lv <= entry.max then
+            selected = entry
+            break
+        elseif lv > entry.max then
+            selected = entry
+        end
     end
     return selected
 end
@@ -1458,19 +1580,6 @@ local function HasItem(itemName)
         end
     end
     return false
-end
-
-local function StoreAllBackpackFruits()
-    for _, box in ipairs({ LocalPlayer.Backpack, LocalPlayer.Character }) do
-        if box then
-            for _, item in ipairs(box:GetChildren()) do
-                if item:IsA("Tool") and (item.Name:find("Fruit") or item:GetAttribute("OriginalName")) then
-                    local rawName = item:GetAttribute("OriginalName") or item.Name:gsub(" Fruit", "")
-                    SafeInvoke("StoreFruit", rawName .. "-" .. rawName, item)
-                end
-            end
-        end
-    end
 end
 
 local IslandNames = {
@@ -1518,7 +1627,7 @@ Tabs.Main:CreateDropdown({
 })
 
 State.ToggleControls["AutoFarmLevel"] = Tabs.Main:CreateToggle({
-    name = "自動農等級 (自動接任 + 聚怪連擊)",
+    name = "自動農等級 (精準接任 + 聚怪連擊)",
     default = false,
     flag = "AutoFarmLevel",
     callback = function(v)
@@ -1995,18 +2104,16 @@ State.ToggleControls["ESPIsland"] = Tabs.StatsFruit:CreateToggle({
 Tabs.StatsFruit:CreateDivider()
 
 Tabs.StatsFruit:CreateButton({
-    name = "立即隨機抽取惡魔果實",
+    name = "🎲 立即隨機抽取惡魔果實 (自動飛往扭蛋 NPC)",
     callback = function()
         task.spawn(function()
-            SyncInvoke("Cousin", "Check")
-            local _, res = SyncInvoke("Cousin", "Buy")
-            Notify(SCRIPT_TITLE, "抽果實回應：" .. tostring(res or "已發送請求"), 4)
+            RollGachaFruit(false)
         end)
     end
 })
 
 State.ToggleControls["AutoRandomFruit"] = Tabs.StatsFruit:CreateToggle({
-    name = "自動定時抽果實 (每 5 秒嘗試)",
+    name = "自動定時抽果實 (自動飛往扭蛋 NPC 嘗試)",
     default = false,
     flag = "AutoRandomFruit",
     callback = function(v) Config.AutoRandomFruit = v end
@@ -2055,6 +2162,24 @@ State.ToggleControls["AutoStats"] = Tabs.StatsFruit:CreateToggle({
 Tabs.Misc:CreateButton({
     name = "📡 匯出自動收集的 NPC / Remote 診斷報告",
     callback = RunDeepEnvironmentDump
+})
+
+Tabs.Misc:CreateButton({
+    name = "☀️ 立即移除霧氣與雨雪特效 (徹底清霧)",
+    callback = function()
+        ApplyNoFog()
+        Notify(SCRIPT_TITLE, "已清除全圖霧氣與天氣特效！", 2.5)
+    end
+})
+
+State.ToggleControls["NoFogLoop"] = Tabs.Misc:CreateToggle({
+    name = "持續鎖定去霧模式 (進出迷霧海域自動清除)",
+    default = true,
+    flag = "NoFogLoop",
+    callback = function(v)
+        Config.NoFogLoop = v
+        if v then ApplyNoFog() end
+    end
 })
 
 State.ToggleControls["AutoPunch"] = Tabs.Misc:CreateToggle({
@@ -2152,15 +2277,6 @@ Tabs.Misc:CreateSlider({
     callback = function(v) Config.TweenSpeed = v end
 })
 
-Tabs.Misc:CreateButton({
-    name = "移除霧氣與雨天特效",
-    callback = function()
-        Lighting.FogEnd = 100000
-        local rain = Lighting:FindFirstChild("RainCorrection")
-        if rain then rain.Enabled = false end
-    end
-})
-
 --// ==========================================
 --// 主自動化迴圈
 --// ==========================================
@@ -2169,6 +2285,7 @@ local patrolIdx, lastQuestAcceptTick, lastPrepTick = 1, 0, 0
 task.spawn(function()
     while State.Running do
         local ok, err = pcall(function()
+            if isRollingFruit then return end
             if CheckAndHandleSafeMode() then return end
             if Config.AutoVolcanoEvent then RunAutoVolcanoEvent() return end
             if Config.AutoSailSea or Config.AutoFarmSea then RunAutoSailAndSeaFarm() return end
@@ -2346,17 +2463,20 @@ task.spawn(function()
 
                 if valid then
                     State.QuestTryCount = 0
-                elseif State.QuestTryCount < 3 then
-                    if activeText and not valid then SafeInvoke("AbandonQuest") end
+                elseif State.QuestTryCount < 4 then
+                    if activeText and not valid then
+                        SafeInvoke("AbandonQuest")
+                        task.wait(0.2)
+                    end
                     if GetDistance(q.npc) > 14 then
-                        TweenTo(q.npc * CFrame.new(0, 3, 0))
+                        TweenTo(q.npc * CFrame.new(0, 3, 2))
                     else
                         StopTween()
                         SetAntiGravity(true)
-                        if tick() - lastQuestAcceptTick >= 1.2 then
+                        if tick() - lastQuestAcceptTick >= 1.1 then
                             lastQuestAcceptTick = tick()
                             State.QuestTryCount += 1
-                            InteractNearby(35)
+                            InteractNearby(40)
                             ClickDialogueOptionIfVisible()
                             SafeInvoke("StartQuest", q.quest, q.idx)
                         end
@@ -2566,9 +2686,9 @@ table.insert(State.Connections, RunService.Heartbeat:Connect(function()
 end))
 
 --// ==========================================
---// ESP 透視、自動見聞色、全自動釣魚與輔助迴圈
+--// ESP 透視、自動見聞色、全自動釣魚與持續去霧迴圈
 --// ==========================================
-local lastFishCastTick, lastBaitBuyTick, lastBobberY, lastKenTick, lastRaceTTick, lastV4YTick = 0, 0, nil, 0, 0, 0
+local lastFishCastTick, lastBaitBuyTick, lastBobberY, lastKenTick, lastRaceTTick, lastV4YTick, lastNoFogTick = 0, 0, nil, 0, 0, 0, 0
 
 local function IsKenActive(char)
     if not char then return false end
@@ -2587,6 +2707,11 @@ task.spawn(function()
     while State.Running do
         pcall(function()
             local validKeys = {}
+
+            if Config.NoFogLoop and (tick() - lastNoFogTick >= 2.0) then
+                lastNoFogTick = tick()
+                ApplyNoFog()
+            end
 
             if Config.ESPFruit then
                 for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -2722,9 +2847,9 @@ end))
 task.spawn(function()
     while State.Running do
         if Config.AutoRandomFruit then
-            pcall(function() SyncInvoke("Cousin", "Check") SyncInvoke("Cousin", "Buy") end)
+            pcall(function() RollGachaFruit(true) end)
         end
-        task.wait(5.0)
+        task.wait(6.0)
     end
 end)
 
@@ -2745,4 +2870,4 @@ _G.KANLINNIA_CLEANUP = function()
     pcall(function() Rayfield:Destroy() end)
 end
 
-Notify(SCRIPT_TITLE, "V3.24 已新增「全自動史前火山島事件」（找島、啟動遺物、清魔像/打裂縫、撿骨頭龍蛋）！", 4.5)
+Notify(SCRIPT_TITLE, "V3.25 已載入：完整正常抽果、全圖持續去霧與精準任務接取！", 4.5)
